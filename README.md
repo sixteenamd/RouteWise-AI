@@ -32,3 +32,9 @@ python -m pytest
 The suite covers validation, default values, session state, and page navigation.
 `app_pages/` holds the five Streamlit pages. Shared validation and session state
 live in `src/`.
+
+## Team development and private preview
+
+The team guide covers Cloud setup, feature branches, GitHub Actions checks,
+suggested ownership, and private Streamlit Community Cloud deployment.
+[Team workflow](TEAM_WORKFLOW.md)
