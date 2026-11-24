@@ -1,22 +1,34 @@
 # RouteWise-AI
-Final Machine Learning Project: Focused on Routes and Logistics
 
-## Shipment intake
+RouteWise AI is a BSAN 750 machine learning project focused on shipping and logistics.
+The first release collects domestic U.S. shipment details and displays a summary on
+the Carrier Rate Comparison page. Live carrier quotes, ML cost predictions,
+AI recommendations, and business analytics are planned for later releases.
 
-Enter an origin, a destination, and a positive shipment weight in kilograms.
-The app validates the entries and displays a summary for the current submission.
-It has no storage or route recommendation backend.
+## Run the app
 
-Run the app in a Python virtual environment.
+Use Python 3.10 or newer. From the repository root, create and activate a virtual
+environment, then install the dependencies and start Streamlit.
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Run the form tests.
+Open the URL printed by Streamlit. Choose **Shipment Input** in the sidebar,
+review or edit the default values, then select **Compare Shipping Options**.
+Shipment details are kept in the current Streamlit session. The app requires no
+API keys or environment variables.
+
+## Run the tests
 
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+The suite covers validation, default values, session state, and page navigation.
+`app_pages/` holds the five Streamlit pages. Shared validation and session state
+live in `src/`.
