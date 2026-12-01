@@ -1,5 +1,7 @@
 # Phase 3 carrier rate integration plan
 
+> **Status:** The project has moved to a zero-cost historical ML review. See the [dataset feasibility and development plan](ML_FEASIBILITY.md) for the current proposal.
+
 ## Scope and request flow
 
 Use EasyPost as the initial carrier API for domestic U.S. single-parcel shipping. Launch with USPS first. Add UPS and FedEx independently once each configured account has been verified. Keep the existing shipment summary and add a comparison below it. Limit this phase to quotes. Do not purchase labels or initiate paid transactions. Keep live carrier quotes separate from ML predictions. Tracking and model training are future work.
