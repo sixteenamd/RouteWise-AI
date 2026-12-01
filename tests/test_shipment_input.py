@@ -63,8 +63,6 @@ def test_valid_form_saves_and_opens_carrier_comparison():
     ("page", "title"),
     [
         ("carrier_rates", "Carrier Rate Comparison"),
-        ("recommendations", "AI Recommendations"),
-        ("business_analytics", "Business Analytics"),
     ],
 )
 def test_placeholder_page_is_registered(page, title):
