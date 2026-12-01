@@ -24,8 +24,18 @@ class QuoteRequest:
 class QuoteResponse:
     offers: tuple[Quote, ...] = ()
     unavailable_reason: str | None = None
+    warnings: tuple[str, ...] = ()
 
 
 class CarrierAdapter(Protocol):
     def quotes(self, request: QuoteRequest) -> QuoteResponse:
         """Return normalized offers and a sanitized reason when coverage is partial."""
+
+
+@dataclass(frozen=True)
+class CarrierConfig:
+    """Owner controls for simulations. Production is unsupported in this build."""
+
+    usps: bool = False
+    ups: bool = False
+    fedex: bool = False

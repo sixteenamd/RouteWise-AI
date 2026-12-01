@@ -1,0 +1,20 @@
+{
+  "USPS Shipping Options": {
+    "shippingOptions": [
+      {"mailClass": "USPS_GROUND_ADVANTAGE", "priceType": "RETAIL", "totalPrice": "11.00",
+       "currency": "USD", "fees": [], "expectedDeliveryDate": "2026-12-04"}
+    ]
+  },
+  "USPS Domestic Prices": {
+    "rates": [
+      {"mailClass": "USPS_GROUND_ADVANTAGE", "priceType": "RETAIL", "totalPrice": "11.00",
+       "currency": "USD", "fees": []}
+    ]
+  },
+  "USPS Service Standards": {
+    "standards": [
+      {"mailClass": "USPS_GROUND_ADVANTAGE", "mailingDate": "2026-12-01",
+       "expectedDeliveryDate": "2026-12-04", "guaranteed": false}
+    ]
+  }
+}
