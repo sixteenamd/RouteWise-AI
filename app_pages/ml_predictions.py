@@ -4,6 +4,7 @@ import pandas as pd
 import skops.io
 import streamlit as st
 
+from app_pages.routing_research import render as render_routing
 from src.ml.duration_artifact import load_duration_model
 
 STATES = (
@@ -11,6 +12,13 @@ STATES = (
     "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC",
     "SE", "SP", "TO",
 )
+
+research = st.radio(
+    "Research dataset", ("Historical Olist (Brazil)", "U.S. Last-Mile Routing"), horizontal=True
+)
+if research == "U.S. Last-Mile Routing":
+    render_routing()
+    st.stop()
 
 st.title("Historical ML Demo")
 st.write("Estimate purchase-to-delivery duration for a hypothetical Brazilian marketplace order.")

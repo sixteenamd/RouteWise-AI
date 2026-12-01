@@ -4,7 +4,8 @@ from src.state import save_shipment, shipment_form_values
 from src.validation import SHIPPING_MODES, SHIPPING_PRIORITIES, validate_shipment
 
 st.title("Shipment Input")
-st.caption("For domestic U.S. shipments.")
+st.caption("U.S. Shipping Planner · Domestic single-parcel shipping")
+st.write("Enter your shipment and priorities to review the details and available carrier information.")
 
 defaults = shipment_form_values()
 with st.form("shipment_input", border=False):
