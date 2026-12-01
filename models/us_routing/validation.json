@@ -1,0 +1,74 @@
+{
+  "all": {
+    "routes": 396,
+    "valid_routes_per_method": 396,
+    "methods": {
+      "nearest": {
+        "kendall_tau": -0.0015484872118595207,
+        "edge_agreement": 0.2369103090758858
+      },
+      "zone_aware": {
+        "kendall_tau": 0.009053129215152599,
+        "edge_agreement": 0.2583364756436906
+      },
+      "learned": {
+        "kendall_tau": -0.0064699365098907545,
+        "edge_agreement": 0.263583175114531
+      }
+    }
+  },
+  "metro:Los Angeles": {
+    "routes": 140,
+    "valid_routes_per_method": 140,
+    "methods": {
+      "nearest": {
+        "kendall_tau": -0.009733746195424503,
+        "edge_agreement": 0.22704049877367233
+      },
+      "zone_aware": {
+        "kendall_tau": 0.005220926369154693,
+        "edge_agreement": 0.2533931856427891
+      },
+      "learned": {
+        "kendall_tau": -0.026722228207826722,
+        "edge_agreement": 0.25609891727230316
+      }
+    }
+  },
+  "metro:Seattle": {
+    "routes": 256,
+    "valid_routes_per_method": 256,
+    "methods": {
+      "nearest": {
+        "kendall_tau": 0.002927826294777577,
+        "edge_agreement": 0.24230786158490886
+      },
+      "zone_aware": {
+        "kendall_tau": 0.011148865146557704,
+        "edge_agreement": 0.26103983736293357
+      },
+      "learned": {
+        "kendall_tau": 0.0046055355124179735,
+        "edge_agreement": 0.26767612862199935
+      }
+    }
+  },
+  "month:2018-08": {
+    "routes": 396,
+    "valid_routes_per_method": 396,
+    "methods": {
+      "nearest": {
+        "kendall_tau": -0.0015484872118595207,
+        "edge_agreement": 0.2369103090758858
+      },
+      "zone_aware": {
+        "kendall_tau": 0.009053129215152599,
+        "edge_agreement": 0.2583364756436906
+      },
+      "learned": {
+        "kendall_tau": -0.0064699365098907545,
+        "edge_agreement": 0.263583175114531
+      }
+    }
+  }
+}
