@@ -11,6 +11,9 @@ def save_shipment(shipment):
     previous = get_saved_shipment()
     if previous and any(previous.get(field) != shipment[field] for field in shipment if field != "priority"):
         save_quotes([])
+        for key in list(st.session_state):
+            if key.startswith("quote_"):
+                del st.session_state[key]
     st.session_state["shipment"] = shipment.copy()
 
 

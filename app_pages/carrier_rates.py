@@ -3,7 +3,9 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from src.carrier_quotes import CARRIER_TOOLS, ESTIMATE_TYPES, GUARANTEES, compare_quotes, create_quote
+from src.quote_parser import extract_quote
+
+from src.carrier_quotes import CARRIER_TOOLS, CONDITIONS, ESTIMATE_TYPES, GUARANTEES, RESTRICTED_TIERS, compare_quotes, create_quote
 from src.state import get_saved_quotes, get_saved_shipment, save_quotes, shipment_summary
 
 st.title("Carrier Rate Comparison")
@@ -23,61 +25,147 @@ st.subheader("Shipment summary")
 with st.expander("Copy shipment summary", expanded=True):
     st.code(shipment_summary(shipment), language=None)
 
-st.subheader("Add a user-entered quote")
-st.caption("Copy the total and conditions from the official calculator. Keep notes free of addresses, account numbers and other personal information.")
+def fill_editor(values):
+    for field, value in values.items():
+        st.session_state[f"quote_{field}"] = value
+
+
+def parse_paste():
+    raw = st.session_state.get("quote_paste", "")
+    st.session_state["quote_paste"] = ""
+    fields, issues = extract_quote(raw)
+    defaults = {
+        "carrier": None, "estimate_type": ESTIMATE_TYPES[0], "service": "", "total": "",
+        "ship": None, "obtained": None, "guarantee": GUARANTEES[0], "complete": False,
+        "qualifications": "", "delivery": None, "lower": None, "upper": None,
+        "package_confirmed": False, "pricing_eligible": False, **{field: "Unknown" for field in CONDITIONS},
+    }
+    fill_editor(defaults | fields)
+    st.session_state["quote_edit_index"] = None
+    st.session_state["quote_parse_issues"] = issues or [
+        "Review the extracted fields. Fill in any missing conditions shown below."
+        if fields else "No supported fields were found. Enter the quote details below."
+    ]
+
+
+def edit_quote(index, quote):
+    fill_editor({
+        "carrier": quote.carrier, "estimate_type": quote.estimate_type,
+        "service": quote.service, "total": str(quote.total) if quote.total is not None else "",
+        "ship": quote.shipping_date, "obtained": quote.obtained, "guarantee": quote.guarantee_status,
+        "complete": quote.complete_total, "qualifications": quote.qualifications,
+        "delivery": quote.delivery_date, "lower": quote.lower, "upper": quote.upper,
+        "package_confirmed": quote.package_confirmed,
+        "pricing_eligible": quote.pricing_eligibility_confirmed,
+        **{field: getattr(quote, field) for field in CONDITIONS},
+    })
+    st.session_state["quote_edit_index"] = index
+    st.session_state["quote_parse_issues"] = []
+
+
+st.subheader("Add a user-supplied quote")
+st.caption("Enter only shipping details. Remove street addresses, account numbers and tracking numbers before pasting.")
 quotes = get_saved_quotes()
-if len(quotes) < 30:
-    carrier = st.selectbox("Carrier and quote source", list(CARRIER_TOOLS))
-    estimate_type = st.selectbox("Delivery estimate type", ESTIMATE_TYPES)
+edit_index = st.session_state.get("quote_edit_index")
+if len(quotes) < 30 or edit_index is not None:
+    with st.expander("Paste one quote from an official calculator"):
+        st.text_area("Quote text", key="quote_paste", max_chars=6000,
+                     help="Supported text includes labeled totals, dates, transit windows and pricing conditions.")
+        st.button("Extract quote details", on_click=parse_paste)
+    for issue in st.session_state.get("quote_parse_issues", []):
+        st.info(issue)
+    if edit_index is not None:
+        st.caption(f"Editing saved quote {edit_index + 1}.")
+    def reset_pricing_eligibility():
+        st.session_state["quote_pricing_eligible"] = False
+
+    carrier = st.selectbox("Carrier and quote source", list(CARRIER_TOOLS), index=None,
+                           key="quote_carrier", on_change=reset_pricing_eligibility)
+    estimate_type = st.selectbox("Delivery estimate type", ESTIMATE_TYPES, key="quote_estimate_type")
+    for key, default in (("quote_ship", shipment["shipping_date"]), ("quote_obtained", date.today())):
+        if key not in st.session_state:
+            st.session_state[key] = default
     with st.form("carrier_quote"):
-        service = st.text_input("Shipping service", max_chars=80)
-        total = st.text_input("Quoted total (USD)", placeholder="Leave blank if unavailable", max_chars=20)
-        complete = st.checkbox("Total includes all required fees and surcharges")
-        ship = st.date_input("Quote shipping date", shipment["shipping_date"])
-        obtained = st.date_input("Quote obtained on", date.today(), max_value=date.today())
-        guarantee = st.selectbox("Delivery guarantee listed by source", GUARANTEES)
-        terms = st.text_input(
-            "Comparison group", max_chars=60,
-            help="Use the same label only for matching conditions such as drop-off or pickup, add-ons and discounts. Leave blank to keep the quote unranked.",
+        service = st.text_input("Shipping service", max_chars=80, key="quote_service")
+        total = st.text_input("Quoted total (USD)", placeholder="Leave blank if unavailable", max_chars=20, key="quote_total")
+        complete = st.checkbox("Total includes all required fees and surcharges", key="quote_complete")
+        ship = st.date_input("Quote shipping date", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_ship")
+        obtained = st.date_input("Quote obtained on", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_obtained")
+        package_confirmed = st.checkbox("Quote covers the saved ZIPs, package and shipping mode", key="quote_package_confirmed")
+        guarantee = st.selectbox("Delivery guarantee stated by source", GUARANTEES, key="quote_guarantee")
+        qualifications = st.text_area("Guarantee conditions or exclusions (if stated)", max_chars=300, key="quote_qualifications")
+        labels = {
+            "pricing_tier": "Pricing tier", "tender": "Pickup or drop-off",
+            "destination_type": "Destination type", "discounts": "Discounts",
+            "surcharges": "Surcharges", "cutoff": "Tender cutoff basis",
+            "calendar": "Documented business-day calendar",
+        }
+        applicable = list(labels)[:5]
+        if estimate_type != ESTIMATE_TYPES[0]:
+            applicable.append("cutoff")
+        if estimate_type == ESTIMATE_TYPES[3]:
+            applicable.append("calendar")
+        conditions = {
+            field: st.selectbox(labels[field], CONDITIONS[field], key=f"quote_{field}")
+            for field in applicable
+        }
+        pricing_eligible = st.checkbox(
+            "I qualify for this account or commercial rate (if selected)", key="quote_pricing_eligible",
+            help="Confirm the rate is available for this shipment under your own account or commercial terms.",
         )
-        qualifications = st.text_area("Service qualifications", max_chars=300)
         delivery = lower = upper = None
         if estimate_type == ESTIMATE_TYPES[1]:
-            delivery = st.date_input("Estimated delivery date", value=None)
+            delivery = st.date_input("Estimated delivery date", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_delivery")
         elif estimate_type in ESTIMATE_TYPES[2:]:
-            lower = st.number_input("Earliest transit days", min_value=0, max_value=365, value=None)
-            upper = st.number_input("Latest transit days", min_value=0, max_value=365, value=None)
+            lower = st.number_input("Earliest transit days", min_value=0, max_value=365, value=None, key="quote_lower")
+            upper = st.number_input("Latest transit days", min_value=0, max_value=365, value=None, key="quote_upper")
         added = st.form_submit_button("Save quote", type="primary")
 
     if added:
         try:
             quote = create_quote(
                 carrier=carrier, service=service, total_text=total, complete_total=complete,
-                shipping_date=ship, obtained=obtained, guarantee=guarantee, terms=terms,
+                shipping_date=ship, obtained=obtained, guarantee=guarantee,
+                shipment=shipment, package_confirmed=package_confirmed,
+                pricing_eligibility_confirmed=pricing_eligible,
                 qualifications=qualifications, estimate_type=estimate_type,
-                delivery_date=delivery, lower=lower, upper=upper,
+                delivery_date=delivery, lower=lower, upper=upper, **conditions,
             )
         except ValueError as error:
             st.error(str(error))
         else:
-            quotes = [*quotes, quote]
+            quotes = list(quotes)
+            if edit_index is None:
+                quotes.append(quote)
+            else:
+                quotes[edit_index] = quote
             save_quotes(quotes)
+            st.session_state["quote_edit_index"] = None
+            st.session_state["quote_parse_issues"] = []
             st.success("User-entered quote saved.")
 
 st.subheader("Saved user-entered quotes")
 priority = shipment["priority"]
-st.caption(f"Saved preference: {priority}. Ranks apply only within matching comparison groups, shipping dates and guarantee statuses.")
+st.caption(f"Saved preference: {priority}. Ranks apply only within automatically matched shipment and service conditions.")
 if priority == "Cheapest":
     st.caption("Lowest complete USD total ranks first.")
 elif priority == "Fastest":
-    st.caption("Compare like delivery estimate types. Earlier dates or shorter latest transit rank first, then earlier window starts.")
+    st.caption("Eligible offers need complete totals. Compare like delivery estimate types. Earlier dates or shorter latest transit rank first, then earlier window starts.")
 else:
     st.caption("Balanced score = 60% normalized total + 40% normalized latest delivery time. Lower is better. Each measure is scaled from 0 to 1 within its group. Equal values contribute 0.")
 if not quotes:
     st.write("No quotes saved. Obtain two comparable quotes to see a ranking.")
     st.stop()
 
-rows = compare_quotes(quotes, priority, shipment["shipping_date"])
+def save_guarantee_filter():
+    st.session_state["guaranteed_only"] = st.session_state["quote_only_verified"]
+
+
+guaranteed = st.checkbox(
+    "Only rank verified guarantees", value=st.session_state.get("guaranteed_only", False),
+    key="quote_only_verified", on_change=save_guarantee_filter,
+)
+rows = compare_quotes(quotes, shipment, guaranteed_only=guaranteed)
 group_ids = dict.fromkeys(row.group for row in rows if row.group)
 group_ids = {group: number for number, group in enumerate(group_ids, 1)}
 st.dataframe(pd.DataFrame([
@@ -90,11 +178,26 @@ st.dataframe(pd.DataFrame([
         "Complete total": "Confirmed by user" if row.quote.complete_total else "Unconfirmed",
         "Delivery estimate": row.quote.delivery_label,
         "Shipping date": row.quote.shipping_date,
-        "Guarantee": row.quote.guarantee,
-        "Conditions group": row.quote.terms,
+        "Guarantee": row.quote.guarantee_status,
+        "Pricing tier": row.quote.pricing_tier,
+        "Restricted rate eligibility": (
+            ("Confirmed by user" if row.quote.pricing_eligibility_confirmed else "Unconfirmed")
+            if row.quote.pricing_tier in RESTRICTED_TIERS else "—"
+        ),
+        "Tender": row.quote.tender,
+        "Destination type": row.quote.destination_type,
+        "Discounts": row.quote.discounts,
+        "Surcharges": row.quote.surcharges,
+        "Cutoff": row.quote.cutoff,
+        "Service calendar": row.quote.calendar,
         "Qualifications": row.quote.qualifications,
-        "Source entered": row.quote.source,
+        "Data source": row.quote.provenance.channel,
+        "Verification": row.quote.provenance.verification,
+        "Recorded at (UTC)": row.quote.provenance.retrieved_at,
+        "Calculator reference": row.quote.source,
         "Obtained": row.quote.obtained,
+        "Price contribution": f"{row.price_contribution:.3f}" if row.price_contribution is not None else "—",
+        "Time contribution": f"{row.delivery_contribution:.3f}" if row.delivery_contribution is not None else "—",
         "Balanced score": f"{row.score:.3f}" if row.score is not None else "—",
         "Unranked reason": row.reason,
     } for row in rows
@@ -102,6 +205,8 @@ st.dataframe(pd.DataFrame([
 
 selected = st.selectbox("Quote to remove", range(len(quotes)),
                         format_func=lambda i: f"{i + 1}. {quotes[i].carrier} · {quotes[i].service}")
+st.button("Edit selected quote", on_click=edit_quote, args=(selected, quotes[selected]))
 if st.button("Remove selected quote"):
+    st.session_state["quote_edit_index"] = None
     save_quotes([quote for index, quote in enumerate(quotes) if index != selected])
     st.rerun()
