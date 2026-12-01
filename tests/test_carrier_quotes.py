@@ -66,7 +66,7 @@ def test_cheapest_uses_complete_totals_and_marks_ties():
 
 def test_fastest_separates_units_dates_guarantees_and_terms():
     slower = quote(lower=1, upper=4)
-    faster = quote(carrier="UPS", lower=2, upper=3, total_text="")
+    faster = quote(carrier="UPS", lower=2, upper=3)
     unmatched = [
         quote(estimate_type=ESTIMATE_TYPES[3]),
         quote(estimate_type=ESTIMATE_TYPES[1], delivery_date=SHIP),
@@ -125,10 +125,14 @@ def test_streamlit_saves_quotes_and_reuses_them_in_offline_guidance():
         app.text_input(key="quote_service").set_value("Test service")
         app.text_input(key="quote_total").set_value(amount)
         for key, value in {
-            "pricing_tier": "Retail", "tender": "Drop-off", "destination_type": "Residential",
-            "discounts": "None", "surcharges": "None",
+            "pricing_tier": "Account" if carrier == "UPS" else "Retail",
+            "tender": "Drop-off", "destination_type": "Residential",
+            "discounts": "Included and eligible" if carrier == "UPS" else "None",
+            "surcharges": "Included" if carrier == "UPS" else "None",
         }.items():
             app.selectbox(key=f"quote_{key}").set_value(value)
+        if carrier == "UPS":
+            app.checkbox(key="quote_pricing_eligible").check()
         app.checkbox(key="quote_complete").check()
         app.checkbox(key="quote_package_confirmed").check()
         next(button for button in app.button if button.label == "Save quote").click().run()
@@ -217,4 +221,41 @@ def test_known_expiry_and_non_usd_price_are_excluded():
     rows = compare_quotes([expired, foreign], SHIPMENT, now=now)
     assert {row.reason for row in rows} == {
         "Quote has expired", "Complete USD total missing or unconfirmed",
+    }
+
+
+@pytest.mark.parametrize(("priority", "ranked_carriers"), [
+    ("Cheapest", ["UPS", "USPS", "FedEx"]),
+    ("Fastest", ["FedEx", "USPS", "UPS"]),
+    ("Balanced", ["USPS", "UPS", "FedEx"]),
+])
+def test_eligible_carriers_rank_together_across_pricing_tiers(priority, ranked_carriers):
+    usps = quote(total_text="11", surcharges="None", lower=2, upper=3)
+    ups = quote(carrier="UPS", total_text="10", pricing_tier="Account",
+                pricing_eligibility_confirmed=True, discounts="Included and eligible",
+                surcharges="Included", lower=3, upper=5)
+    fedex = quote(carrier="FedEx", total_text="15", pricing_tier="Commercial published",
+                  pricing_eligibility_confirmed=True, surcharges="Included", lower=1, upper=1)
+
+    rows = compare([usps, ups, fedex], priority)
+
+    assert [row.quote.carrier for row in rows] == ranked_carriers
+    assert [row.rank for row in rows] == [1, 2, 3]
+    assert len({row.group for row in rows}) == 1
+
+
+@pytest.mark.parametrize("priority", ["Cheapest", "Fastest", "Balanced"])
+def test_same_eligibility_exclusions_apply_to_every_preference(priority):
+    rows = compare([
+        quote(pricing_tier="Account"), quote(pricing_tier="Commercial published"),
+        quote(complete_total=False), quote(surcharges="Omitted"),
+        quote(discounts="Unknown"),
+    ], priority)
+
+    assert all(row.rank is None for row in rows)
+    assert {row.reason for row in rows} == {
+        "Confirm eligibility for this account or commercial rate",
+        "Complete USD total missing or unconfirmed",
+        "Applicable surcharges omitted",
+        "Confirm discount eligibility",
     }

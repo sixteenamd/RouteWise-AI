@@ -5,7 +5,7 @@ import streamlit as st
 
 from src.quote_parser import extract_quote
 
-from src.carrier_quotes import CARRIER_TOOLS, CONDITIONS, ESTIMATE_TYPES, GUARANTEES, compare_quotes, create_quote
+from src.carrier_quotes import CARRIER_TOOLS, CONDITIONS, ESTIMATE_TYPES, GUARANTEES, RESTRICTED_TIERS, compare_quotes, create_quote
 from src.state import get_saved_quotes, get_saved_shipment, save_quotes, shipment_summary
 
 st.title("Carrier Rate Comparison")
@@ -38,7 +38,7 @@ def parse_paste():
         "carrier": None, "estimate_type": ESTIMATE_TYPES[0], "service": "", "total": "",
         "ship": None, "obtained": None, "guarantee": GUARANTEES[0], "complete": False,
         "qualifications": "", "delivery": None, "lower": None, "upper": None,
-        "package_confirmed": False, **{field: "Unknown" for field in CONDITIONS},
+        "package_confirmed": False, "pricing_eligible": False, **{field: "Unknown" for field in CONDITIONS},
     }
     fill_editor(defaults | fields)
     st.session_state["quote_edit_index"] = None
@@ -56,6 +56,7 @@ def edit_quote(index, quote):
         "complete": quote.complete_total, "qualifications": quote.qualifications,
         "delivery": quote.delivery_date, "lower": quote.lower, "upper": quote.upper,
         "package_confirmed": quote.package_confirmed,
+        "pricing_eligible": quote.pricing_eligibility_confirmed,
         **{field: getattr(quote, field) for field in CONDITIONS},
     })
     st.session_state["quote_edit_index"] = index
@@ -75,7 +76,11 @@ if len(quotes) < 30 or edit_index is not None:
         st.info(issue)
     if edit_index is not None:
         st.caption(f"Editing saved quote {edit_index + 1}.")
-    carrier = st.selectbox("Carrier and quote source", list(CARRIER_TOOLS), index=None, key="quote_carrier")
+    def reset_pricing_eligibility():
+        st.session_state["quote_pricing_eligible"] = False
+
+    carrier = st.selectbox("Carrier and quote source", list(CARRIER_TOOLS), index=None,
+                           key="quote_carrier", on_change=reset_pricing_eligibility)
     estimate_type = st.selectbox("Delivery estimate type", ESTIMATE_TYPES, key="quote_estimate_type")
     for key, default in (("quote_ship", shipment["shipping_date"]), ("quote_obtained", date.today())):
         if key not in st.session_state:
@@ -104,6 +109,10 @@ if len(quotes) < 30 or edit_index is not None:
             field: st.selectbox(labels[field], CONDITIONS[field], key=f"quote_{field}")
             for field in applicable
         }
+        pricing_eligible = st.checkbox(
+            "I qualify for this account or commercial rate (if selected)", key="quote_pricing_eligible",
+            help="Confirm the rate is available for this shipment under your own account or commercial terms.",
+        )
         delivery = lower = upper = None
         if estimate_type == ESTIMATE_TYPES[1]:
             delivery = st.date_input("Estimated delivery date", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_delivery")
@@ -118,6 +127,7 @@ if len(quotes) < 30 or edit_index is not None:
                 carrier=carrier, service=service, total_text=total, complete_total=complete,
                 shipping_date=ship, obtained=obtained, guarantee=guarantee,
                 shipment=shipment, package_confirmed=package_confirmed,
+                pricing_eligibility_confirmed=pricing_eligible,
                 qualifications=qualifications, estimate_type=estimate_type,
                 delivery_date=delivery, lower=lower, upper=upper, **conditions,
             )
@@ -140,7 +150,7 @@ st.caption(f"Saved preference: {priority}. Ranks apply only within automatically
 if priority == "Cheapest":
     st.caption("Lowest complete USD total ranks first.")
 elif priority == "Fastest":
-    st.caption("Compare like delivery estimate types. Earlier dates or shorter latest transit rank first, then earlier window starts.")
+    st.caption("Eligible offers need complete totals. Compare like delivery estimate types. Earlier dates or shorter latest transit rank first, then earlier window starts.")
 else:
     st.caption("Balanced score = 60% normalized total + 40% normalized latest delivery time. Lower is better. Each measure is scaled from 0 to 1 within its group. Equal values contribute 0.")
 if not quotes:
@@ -170,6 +180,10 @@ st.dataframe(pd.DataFrame([
         "Shipping date": row.quote.shipping_date,
         "Guarantee": row.quote.guarantee_status,
         "Pricing tier": row.quote.pricing_tier,
+        "Restricted rate eligibility": (
+            ("Confirmed by user" if row.quote.pricing_eligibility_confirmed else "Unconfirmed")
+            if row.quote.pricing_tier in RESTRICTED_TIERS else "—"
+        ),
         "Tender": row.quote.tender,
         "Destination type": row.quote.destination_type,
         "Discounts": row.quote.discounts,

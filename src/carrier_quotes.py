@@ -17,12 +17,14 @@ CONDITIONS = {
     "tender": ("Unknown", "Drop-off", "Pickup"),
     "destination_type": ("Unknown", "Residential", "Commercial"),
     "discounts": ("Unknown", "None", "Included and eligible"),
-    "surcharges": ("Unknown", "None", "Included"),
+    "surcharges": ("Unknown", "None", "Included", "Omitted"),
     "cutoff": ("Unknown", "Tender before applicable cutoff", "Source states no cutoff"),
     "calendar": ("Unknown", "Mon–Fri except U.S. federal holidays",
                  "Mon–Sat except U.S. federal holidays"),
 }
-CORE_CONDITIONS = ("pricing_tier", "tender", "destination_type", "discounts", "surcharges")
+REQUIRED_CONDITIONS = ("pricing_tier", "tender", "destination_type", "discounts", "surcharges")
+GROUP_CONDITIONS = ("tender", "destination_type")
+RESTRICTED_TIERS = ("Commercial published", "Account")
 CONDITION_NAMES = {
     "pricing_tier": "pricing tier", "tender": "pickup or drop-off",
     "destination_type": "destination type", "discounts": "discount eligibility",
@@ -73,6 +75,7 @@ class Quote:
     upper: int | None = None
     identity: tuple | None = None
     package_confirmed: bool = False
+    pricing_eligibility_confirmed: bool = False
     pricing_tier: str = "Unknown"
     tender: str = "Unknown"
     destination_type: str = "Unknown"
@@ -121,6 +124,7 @@ class Quote:
 
 def create_quote(*, carrier, service, total_text, complete_total, shipping_date,
                  obtained, guarantee, estimate_type, shipment, package_confirmed=False,
+                 pricing_eligibility_confirmed=False,
                  qualifications="", delivery_date=None, lower=None, upper=None,
                  today=None, **conditions):
     today = today or date.today()
@@ -160,6 +164,7 @@ def create_quote(*, carrier, service, total_text, complete_total, shipping_date,
         lower if estimate_type in ESTIMATE_TYPES[2:] else None,
         upper if estimate_type in ESTIMATE_TYPES[2:] else None,
         identity=shipment_identity(shipment), package_confirmed=package_confirmed,
+        pricing_eligibility_confirmed=pricing_eligibility_confirmed,
         provenance=Provenance(reference=CARRIER_TOOLS[carrier], retrieved_at=datetime.now(timezone.utc)),
         guarantee_evidence=GuaranteeEvidence(
             status=guarantee, conditions=(qualifications.strip(),) if qualifications.strip() else ()
@@ -186,11 +191,10 @@ def compare_quotes(quotes, shipment, *, guaranteed_only=False, now=None):
     if priority not in ("Cheapest", "Fastest", "Balanced"):
         raise ValueError("Unsupported comparison preference.")
     rows, groups = [], defaultdict(list)
-    uses_price = priority != "Fastest"
     uses_delivery = priority != "Cheapest"
     for quote in quotes:
         reason = ""
-        required = list(CORE_CONDITIONS)
+        required = list(REQUIRED_CONDITIONS)
         if uses_delivery:
             required.append("cutoff")
             if quote.estimate_type == ESTIMATE_TYPES[3]:
@@ -204,7 +208,11 @@ def compare_quotes(quotes, shipment, *, guaranteed_only=False, now=None):
             reason = "Quote has expired"
         elif guaranteed_only and quote.guarantee_status != VERIFIED_GUARANTEE:
             reason = "Applicable guarantee not verified"
-        elif uses_price and (not quote.complete_total or quote.total is None or quote.currency != "USD"):
+        elif quote.pricing_tier in RESTRICTED_TIERS and not quote.pricing_eligibility_confirmed:
+            reason = "Confirm eligibility for this account or commercial rate"
+        elif quote.surcharges == "Omitted":
+            reason = "Applicable surcharges omitted"
+        elif not quote.complete_total or quote.total is None or quote.currency != "USD":
             reason = "Complete USD total missing or unconfirmed"
         elif uses_delivery and quote.estimate_type == ESTIMATE_TYPES[0]:
             reason = "Documented delivery estimate missing"
@@ -213,9 +221,12 @@ def compare_quotes(quotes, shipment, *, guaranteed_only=False, now=None):
         if reason:
             rows.append(Comparison(quote, None, None, reason))
         else:
-            group = tuple(getattr(quote, field) for field in required)
+            # Pricing facts determine applicability. Once confirmed, compare the actual totals.
+            group = tuple(getattr(quote, field) for field in GROUP_CONDITIONS)
             if uses_delivery:
-                group += (quote.estimate_type,)
+                group += (quote.estimate_type, quote.cutoff)
+                if quote.estimate_type == ESTIMATE_TYPES[3]:
+                    group += (quote.calendar,)
             groups[group].append(quote)
 
     for group, candidates in groups.items():
