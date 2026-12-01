@@ -1,0 +1,22 @@
+{
+  "UPS Rating": {
+    "RateResponse": {
+      "RatedShipment": [
+        {"Service": {"Code": "03"},
+         "TotalCharges": {"CurrencyCode": "USD", "MonetaryValue": "14.00"}, "Fees": [],
+         "NegotiatedRateCharges": {
+           "TotalCharges": {"CurrencyCode": "USD", "MonetaryValue": "10.00"},
+           "Fees": [{"type": "Fuel", "amount": "1.00"}]
+         }}
+      ]
+    }
+  },
+  "UPS Time in Transit": {
+    "emsResponse": {
+      "services": [
+        {"serviceLevel": "GND", "shipDate": "2026-12-01", "deliveryDate": "2026-12-06",
+         "businessTransitDays": 4, "guaranteeIndicator": "0"}
+      ]
+    }
+  }
+}

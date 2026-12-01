@@ -1,0 +1,14 @@
+{
+  "FedEx Rates and Transit Times": {
+    "output": {
+      "rateReplyDetails": [
+        {"serviceType": "FEDEX_2_DAY", "serviceName": "FedEx 2Day",
+         "commit": {"date": "2026-12-02", "guaranteed": true},
+         "ratedShipmentDetails": [
+           {"rateType": "PAYOR_LIST", "totalNetCharge": "15.00", "currency": "USD",
+            "fees": [{"type": "Fuel", "amount": "1.00"}]}
+         ]}
+      ]
+    }
+  }
+}
