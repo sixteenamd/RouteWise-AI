@@ -43,3 +43,16 @@ June is a gap for validation labels to mature. The holdout uses the last observe
 | Duration RMSE, days | 6.091 | 4.935 |
 
 Holdout delay prevalence was 4.81%. Logistic regression improved ranking slightly but had worse probability error than the constant prior. Do not publish those probabilities as reliable. A future experiment should use a separate earlier calibration window and evaluate on a newly designated holdout. Duration MAE fell by 1.32 days (26.6%) in this comparison. These are historical Brazilian marketplace results. They provide no evidence of performance for U.S. carriers, current shipping conditions, or shipping prices. The app does not surface these experimental models yet. [Optional explanation feature plan](OPENAI_EXPLANATIONS_PLAN.md)
+
+## Historical Streamlit demo
+
+The app loads only the reviewed duration pipeline in `models/olist_duration`. This directory contains fitted parameters, encoder categories and an aggregate evaluation manifest. It contains no raw orders, addresses, customer IDs or training rows. GitHub review is the trust boundary for updates to the model and its manifest. Streamlit Community Cloud installs inference dependencies from `requirements.txt`. At runtime, the loader checks the artifact digest against the reviewed manifest, uses a fixed skops type allowlist, and has no upload or external download path. Use only the repository-reviewed artifact. The manifest checksum detects a mismatch with the reviewed release.
+
+To regenerate the candidate release from the original ZIP after installing `requirements.txt`, run:
+
+```bash
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 python -m src.ml.duration_artifact \
+  --olist-zip data/olist.zip --output artifacts/olist-release
+```
+
+The exporter checks the reviewed source ZIP digest. Compare the resulting metrics and feature behavior before replacing the reviewed model and manifest in the same PR. Serialization identifiers can differ between equivalent builds. Give model changes a separate review. The demo does not train at startup or require an API key. Olist source attribution and noncommercial share-alike terms apply to use of this historical demonstration.
