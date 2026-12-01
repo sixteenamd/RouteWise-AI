@@ -9,3 +9,19 @@ The local scikit-learn pipelines own all estimates. Display their structured out
 - Test with a mocked SDK and injected secret/configuration, clock, and quota store. Cover missing key, flag off, payload scrubbing, valid response, unsupported or empty output, timeout, authentication failure, 429, cap enforcement and reruns without repeat requests. Test that training and inference continue without OpenAI installed or configured. No test should make an external request.
 
 [OpenAI Responses API](https://platform.openai.com/docs/api-reference/responses/create) · [Streamlit secrets](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
+
+## Phase 4 review branch
+
+The prototype uses Python's standard HTTPS client against the official Responses API. Model output selects one of four explanation topics. Streamlit renders the matching trusted local text and numbers. No provider prose is shown and no prediction values or order fields are sent. Questions are sent only on explicit submission. The app reads the duration demo's session-state contract when that separate PR is integrated.
+
+Keep this disabled until the owner explicitly approves live calls. Set the root `OPENAI_API_KEY` and the following settings in Streamlit Secrets only. Use a model ID explicitly approved by the university and supported by structured outputs.
+
+```toml
+[olist_explanations]
+enabled = false
+model = ""
+approved_models = []
+process_requests = 20
+```
+
+The reviewed prototype caps attempts at 20 per session, 5 per minute per process, and the configured lifetime per process (1–100). The atomic process limiter counts network failures, with no automatic retries. Process restarts and replicas each get their own quota. Before enabling it on a shared deployment, provide a durable shared quota or a provider-enforced hard cap. Keep the shared deployment disabled until that safeguard and university authorization are confirmed. Treat provider budget alerts as monitoring.
