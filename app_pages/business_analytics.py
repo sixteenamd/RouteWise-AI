@@ -6,7 +6,7 @@ import streamlit as st
 
 st.title("Business Analytics")
 st.subheader("Historical USPS service performance")
-st.caption("National Market Dominant mail products, fiscal years 2019–2020. Percentages describe product-level results, not individual parcels.")
+st.caption("National Market Dominant mail products, fiscal years 2019–2020. Published percentages describe the selected mail product during those years. They do not measure current parcel performance.")
 path = Path(__file__).resolve().parents[1] / "references/prc_service_performance.csv"
 data = pd.read_csv(path)
 product = st.selectbox("Mail product", data["product"].unique())

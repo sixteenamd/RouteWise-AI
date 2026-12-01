@@ -69,3 +69,27 @@ def test_offline_chat_works_without_credentials_and_supports_followups(monkeypat
     assert len(app.chat_message) == 4
     app.button[0].click().run()
     assert not app.chat_message
+
+
+def test_integrated_bundle_renders_all_examples_and_reports_weaker_primary_score():
+    app = page("ml_predictions")
+    app.radio[0].set_value("U.S. Last-Mile Routing").run()
+    assert not app.exception
+    table = app.dataframe[0].value.set_index("Method")
+    assert table.loc["Trained ranking model", "Kendall tau"] == -0.0151
+    assert table.loc["Trained ranking model", "Directed edge match"] == "27.33%"
+    assert table.loc["Zone-aware heuristic", "Directed edge match"] == "27.23%"
+    assert "scored lower" in app.info[0].value
+    assert any("not an on-demand route optimizer" in item.value for item in app.markdown)
+
+    examples = json.loads(routing_research.BUNDLE.read_text())["examples"]
+    assert len(examples) == 5
+    for example in examples:
+        app.selectbox[0].set_value(example["name"]).run()
+        assert not app.exception
+        for method, sequence in example["sequences"].items():
+            app.selectbox[1].set_value(method).run()
+            assert not app.exception
+            assert app.dataframe[1].value["stop"].tolist() == [
+                example["stops"][index]["stop"] for index in sequence
+            ]
