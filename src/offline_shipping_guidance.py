@@ -12,11 +12,11 @@ RESEARCH_WORDS = {"model", "olist", "amazon", "historic", "historical", "predict
 SHIPMENT_WORDS = {"ship", "shipping", "preference", "fast", "balanced", "package"}
 
 
-def explain_comparison(shipment, quotes):
+def explain_comparison(shipment, quotes, guaranteed_only=False):
     if not shipment or not quotes:
         return "No user-entered quotes are saved. Add quotes from the official calculators to compare them."
     priority = shipment["priority"]
-    rows = compare_quotes(quotes, priority, shipment["shipping_date"])
+    rows = compare_quotes(quotes, shipment, guaranteed_only=guaranteed_only)
     leaders = [row for row in rows if row.rank == 1]
     answer = f"Your saved preference is {priority}. These are user-entered estimates. Live rates and guarantees are unavailable here."
     rules = {
@@ -25,8 +25,11 @@ def explain_comparison(shipment, quotes):
         "Balanced": "Lower scores rank first using 60% normalized total and 40% normalized latest delivery time.",
     }
     answer += " " + rules[priority]
+    if guaranteed_only:
+        answer += " Guaranteed-only ranking requires verified applicability."
+    reasons = sorted({row.reason for row in rows if row.reason})
     if not leaders:
-        return answer + " There are fewer than two eligible quotes in each comparison group."
+        return answer + " No comparable pair. " + "; ".join(reasons) + "."
 
     groups = list(dict.fromkeys(row.group for row in leaders))
     if len(groups) > 1:
@@ -37,16 +40,19 @@ def explain_comparison(shipment, quotes):
             if row.group == group:
                 quote = row.quote
                 price = f", entered total USD {quote.total:.2f}" if quote.total is not None else ""
-                names.append(f"{quote.carrier} {quote.service}{price}, delivery estimate: {quote.delivery_label}")
+                detail = f"{quote.carrier} {quote.service}{price}, delivery estimate: {quote.delivery_label}, guarantee: {quote.guarantee_status}"
+                if row.score is not None:
+                    detail += f", price contribution {row.price_contribution:.3f} + delivery contribution {row.delivery_contribution:.3f} = {row.score:.3f}"
+                names.append(detail)
         leader_label = "tied for first" if len(names) > 1 else "ranked first"
         answer += f" Within ranked group {number}, {leader_label}: " + "; ".join(names) + "."
     unranked = sum(row.rank is None for row in rows)
     if unranked:
-        answer += f" {unranked} quote(s) were unranked. See Carrier Rate Comparison for the reasons."
+        answer += f" {unranked} quote(s) were unranked. Reasons: " + "; ".join(reasons) + "."
     return answer
 
 
-def guide(question, prior_topic, shipment, historical, quotes=()):
+def guide(question, prior_topic, shipment, historical, quotes=(), guaranteed_only=False):
     words = set(re.findall(r"[a-z]+", question.lower()))
     if words & RESEARCH_WORDS:
         topic = "research"
@@ -59,7 +65,7 @@ def guide(question, prior_topic, shipment, historical, quotes=()):
 
     if topic == "rates":
         answer = "Live USPS, UPS and FedEx rates and service commitments are unavailable here. "
-        answer += explain_comparison(shipment, quotes)
+        answer += explain_comparison(shipment, quotes, guaranteed_only)
     elif topic == "research":
         answer = "Olist estimates describe historical Brazilian marketplace orders. U.S. routing research compares multi-stop sequences and cannot estimate your parcel's arrival."
         if historical:

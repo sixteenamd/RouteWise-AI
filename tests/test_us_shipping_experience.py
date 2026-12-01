@@ -65,7 +65,7 @@ def test_offline_chat_works_without_credentials_and_supports_followups(monkeypat
     reply = Mock(return_value=("rates", "Mocked follow-up reply"))
     monkeypatch.setattr(offline_shipping_guidance, "guide", reply)
     app.chat_input[0].set_value("Why?").run()
-    reply.assert_called_once_with("Why?", "rates", None, None, [])
+    reply.assert_called_once_with("Why?", "rates", None, None, [], False)
     assert len(app.chat_message) == 4
     app.button[0].click().run()
     assert not app.chat_message
