@@ -25,6 +25,7 @@ class FixtureContext:
     exclusions: tuple[str, ...] = ()
     guarantee_conditions: tuple[str, ...] = ()
     expires_at: datetime | None = None
+    service_terms_key: str | None = None
 
 
 @dataclass(frozen=True)

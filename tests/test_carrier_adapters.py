@@ -25,7 +25,7 @@ SHIPMENT = {"origin_zip": "66083", "destination_zip": "80202", "weight": 8,
 ENABLED = CarrierConfig(usps=True, ups=True, fedex=True)
 CONDITIONS = {"tender": "Drop-off", "destination_type": "Residential", "discounts": "None",
               "surcharges": "None", "cutoff": "Tender before applicable cutoff"}
-BASE_CONTEXT = FixtureContext(shipment_match=True, complete_price=True, conditions=CONDITIONS)
+BASE_CONTEXT = FixtureContext(shipment_match=True, complete_price=True, conditions=CONDITIONS, service_terms_key="synthetic-standard-parcel")
 FIXTURE_CONTEXT = {
     ("USPS_GROUND_ADVANTAGE", "Retail"): BASE_CONTEXT,
     ("03", "Retail"): BASE_CONTEXT,
@@ -210,3 +210,76 @@ def test_mismatched_supplement_cannot_enrich_otherwise_usable_rate():
     assert retail.complete_total and retail.estimate_type == ESTIMATE_TYPES[0]
     assert account.delivery_date == date(2026, 12, 6)
     assert any("supplemental shipment assumptions" in warning for warning in response.warnings)
+
+
+@pytest.mark.parametrize("invalid_primary", [
+    {"fees": None},
+    {"fees": [{"type": "Fuel", "amount": "invalid"}]},
+    {"currency": "CAD"},
+    {"currency": None},
+    {"totalPrice": None},
+])
+def test_usps_complete_matching_fallback_replaces_unusable_primary(invalid_primary):
+    records = fixtures("usps")
+    records[SHIPPING_OPTIONS].body["shippingOptions"][0].update(invalid_primary)
+    records[DOMESTIC_PRICES].body["rates"][0]["totalPrice"] = "12.25"
+    result = USPSAdapter(ENABLED, transport(records)).quotes(REQUEST)
+    offer, = result.offers
+    assert offer.total == Decimal("12.25") and offer.complete_total
+    assert offer.provenance.reference == DOMESTIC_PRICES
+    assert offer.delivery_date == date(2026, 12, 4)
+    assert any("used complete matching fallback" in warning for warning in result.warnings)
+
+
+def test_usps_fallback_when_primary_fee_completeness_is_unconfirmed():
+    records = fixtures("usps")
+    key = ("USPS_GROUND_ADVANTAGE", "Retail")
+    records[SHIPPING_OPTIONS] = replace(records[SHIPPING_OPTIONS], context={
+        key: replace(BASE_CONTEXT, complete_price=False),
+    })
+    offer, = USPSAdapter(ENABLED, transport(records)).quotes(REQUEST).offers
+    assert offer.source == DOMESTIC_PRICES and offer.complete_total
+
+
+@pytest.mark.parametrize("change", [
+    {"service_terms_key": None},
+    {"service_terms_key": "flat-rate-box"},
+    {"conditions": CONDITIONS | {"tender": "Pickup"}},
+    {"complete_price": False},
+    {"expires_at": NOW},
+])
+def test_usps_does_not_substitute_incompatible_or_incomplete_fallback(change):
+    records = fixtures("usps")
+    records[SHIPPING_OPTIONS].body["shippingOptions"][0]["fees"] = None
+    key = ("USPS_GROUND_ADVANTAGE", "Retail")
+    records[DOMESTIC_PRICES] = replace(records[DOMESTIC_PRICES], context={
+        key: replace(BASE_CONTEXT, **change),
+    })
+    result = USPSAdapter(ENABLED, transport(records)).quotes(REQUEST)
+    offer, = result.offers
+    assert offer.source == SHIPPING_OPTIONS and not offer.complete_total
+    assert any("no unique complete fallback" in warning for warning in result.warnings)
+
+
+def test_usps_does_not_pick_arbitrarily_between_conflicting_fallback_totals():
+    records = fixtures("usps")
+    records[SHIPPING_OPTIONS].body["shippingOptions"][0]["fees"] = None
+    rates = records[DOMESTIC_PRICES].body["rates"]
+    rates.append(rates[0] | {"totalPrice": "19.00"})
+    result = USPSAdapter(ENABLED, transport(records)).quotes(REQUEST)
+    offer, = result.offers
+    assert offer.source == SHIPPING_OPTIONS and not offer.complete_total
+    assert any("no unique complete fallback" in warning for warning in result.warnings)
+
+
+def test_usps_complete_primary_is_kept_and_other_tier_stays_separate():
+    records = fixtures("usps")
+    rates = records[DOMESTIC_PRICES].body["rates"]
+    rates[0]["totalPrice"] = "9.00"
+    rates.append(rates[0] | {"priceType": "COMMERCIAL", "totalPrice": "8.00"})
+    result = USPSAdapter(ENABLED, transport(records)).quotes(REQUEST)
+    primary, separate = result.offers
+    assert primary.source == SHIPPING_OPTIONS and primary.total == Decimal("11.00")
+    assert separate.source == DOMESTIC_PRICES and separate.pricing_tier == "Commercial published"
+    assert not separate.pricing_eligibility_confirmed
+    assert not any("used complete matching fallback" in warning for warning in result.warnings)
