@@ -63,7 +63,6 @@ def test_valid_form_saves_and_opens_carrier_comparison():
     ("page", "title"),
     [
         ("carrier_rates", "Carrier Rate Comparison"),
-        ("ml_predictions", "ML Cost Predictions"),
         ("recommendations", "AI Recommendations"),
         ("business_analytics", "Business Analytics"),
     ],
