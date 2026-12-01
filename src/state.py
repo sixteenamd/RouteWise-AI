@@ -8,6 +8,9 @@ def get_saved_shipment():
 
 
 def save_shipment(shipment):
+    previous = get_saved_shipment()
+    if previous and any(previous.get(field) != shipment[field] for field in shipment if field != "priority"):
+        save_quotes([])
     st.session_state["shipment"] = shipment.copy()
 
 
@@ -27,3 +30,23 @@ def shipment_form_values():
         "shipping_date": date.today(),
         "priority": "Balanced",
     }
+
+
+def shipment_summary(shipment):
+    return (
+        f"Origin ZIP: {shipment['origin_zip']}\n"
+        f"Destination ZIP: {shipment['destination_zip']}\n"
+        f"Weight: {shipment['weight']:g} lb\n"
+        f"Dimensions (L × W × H): {shipment['length']:g} × {shipment['width']:g} × {shipment['height']:g} in\n"
+        f"Shipping date: {shipment['shipping_date'].isoformat()}\n"
+        f"Shipping mode: {shipment['mode']}\n"
+        f"Preference: {shipment['priority']}"
+    )
+
+
+def get_saved_quotes():
+    return st.session_state.get("carrier_quotes", [])
+
+
+def save_quotes(quotes):
+    st.session_state["carrier_quotes"] = list(quotes)

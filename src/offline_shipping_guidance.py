@@ -1,22 +1,65 @@
-"""Local, approved shipping guidance used before any external assistant is enabled."""
-
+"""Local shipping guidance grounded in session data and published research scope."""
 
 import re
 
+from src.carrier_quotes import compare_quotes
 
-def guide(question, prior_topic, shipment, historical):
+RATE_WORDS = {
+    "cost", "price", "prices", "rate", "rates", "quote", "quotes", "cheap", "cheapest",
+    "guarantee", "compare", "comparison", "faster", "fastest",
+}
+RESEARCH_WORDS = {"model", "olist", "amazon", "historic", "historical", "prediction", "accuracy", "accurate"}
+SHIPMENT_WORDS = {"ship", "shipping", "preference", "fast", "balanced", "package"}
+
+
+def explain_comparison(shipment, quotes):
+    if not shipment or not quotes:
+        return "No user-entered quotes are saved. Add quotes from the official calculators to compare them."
+    priority = shipment["priority"]
+    rows = compare_quotes(quotes, priority, shipment["shipping_date"])
+    leaders = [row for row in rows if row.rank == 1]
+    answer = f"Your saved preference is {priority}. These are user-entered estimates. Live rates and guarantees are unavailable here."
+    rules = {
+        "Cheapest": "Complete USD totals rank from lowest to highest.",
+        "Fastest": "Earlier delivery dates or shorter latest transit windows rank first within the same estimate type.",
+        "Balanced": "Lower scores rank first using 60% normalized total and 40% normalized latest delivery time.",
+    }
+    answer += " " + rules[priority]
+    if not leaders:
+        return answer + " There are fewer than two eligible quotes in each comparison group."
+
+    groups = list(dict.fromkeys(row.group for row in leaders))
+    if len(groups) > 1:
+        answer += " There is no overall winner across groups with differing terms or estimate types."
+    for number, group in enumerate(groups, 1):
+        names = []
+        for row in leaders:
+            if row.group == group:
+                quote = row.quote
+                price = f", entered total USD {quote.total:.2f}" if quote.total is not None else ""
+                names.append(f"{quote.carrier} {quote.service}{price}, delivery estimate: {quote.delivery_label}")
+        leader_label = "tied for first" if len(names) > 1 else "ranked first"
+        answer += f" Within ranked group {number}, {leader_label}: " + "; ".join(names) + "."
+    unranked = sum(row.rank is None for row in rows)
+    if unranked:
+        answer += f" {unranked} quote(s) were unranked. See Carrier Rate Comparison for the reasons."
+    return answer
+
+
+def guide(question, prior_topic, shipment, historical, quotes=()):
     words = set(re.findall(r"[a-z]+", question.lower()))
-    if any(word in words for word in ("cost", "price", "prices", "rate", "rates", "quote", "quotes", "cheap", "cheapest", "guarantee")):
-        topic = "rates"
-    elif any(word in words for word in ("model", "olist", "historic", "historical", "prediction", "accuracy", "accurate")):
+    if words & RESEARCH_WORDS:
         topic = "research"
-    elif any(word in words for word in ("ship", "shipping", "preference", "fast", "fastest", "balanced", "package")):
+    elif words & RATE_WORDS:
+        topic = "rates"
+    elif words & SHIPMENT_WORDS:
         topic = "shipment"
     else:
         topic = prior_topic or "help"
 
     if topic == "rates":
-        answer = "Live USPS, UPS and FedEx rates and service commitments are unavailable here. Check carrier tools for current pricing and deadlines."
+        answer = "Live USPS, UPS and FedEx rates and service commitments are unavailable here. "
+        answer += explain_comparison(shipment, quotes)
     elif topic == "research":
         answer = "Olist estimates describe historical Brazilian marketplace orders. U.S. routing research compares multi-stop sequences and cannot estimate your parcel's arrival."
         if historical:

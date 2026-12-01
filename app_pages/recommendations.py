@@ -1,13 +1,14 @@
 import streamlit as st
 
 from src.offline_shipping_guidance import guide
-from src.state import get_saved_shipment
+from src.state import get_saved_quotes, get_saved_shipment
 
 st.title("AI Recommendations")
 st.caption("Offline shipping guidance. Online AI is disabled.")
 shipment = get_saved_shipment()
 historical = st.session_state.get("olist_duration_explanation")
-context = (repr(shipment), repr(historical))
+quotes = get_saved_quotes()
+context = (shipment, historical, quotes)
 if st.session_state.get("guidance_context") != context:
     st.session_state["guidance_context"] = context
     st.session_state["guidance_messages"] = []
@@ -18,16 +19,16 @@ if st.button("Clear conversation"):
 
 for role, message in st.session_state["guidance_messages"]:
     with st.chat_message(role):
-        st.write(message)
+        st.text(message)
 
 question = st.chat_input("Ask about shipping or a historical model", max_chars=500)
 if question and question.strip():
-    topic, answer = guide(question, st.session_state["guidance_topic"], shipment, historical)
+    topic, answer = guide(question, st.session_state["guidance_topic"], shipment, historical, quotes)
     st.session_state["guidance_topic"] = topic
     st.session_state["guidance_messages"] = (
         st.session_state["guidance_messages"] + [("user", question), ("assistant", answer)]
     )[-8:]
     with st.chat_message("user"):
-        st.write(question)
+        st.text(question)
     with st.chat_message("assistant"):
-        st.write(answer)
+        st.text(answer)

@@ -52,7 +52,7 @@ def test_valid_form_saves_and_opens_carrier_comparison():
     }
     assert app.title[0].value == "Carrier Rate Comparison"
     assert "Live carrier quotes" in app.info[0].value
-    assert "01234" in app.table[0].value["Value"].tolist()
+    assert "Destination ZIP: 01234" in app.code[0].value
 
     app.switch_page("app_pages/shipment_input.py").run()
     assert app.title[0].value == "Shipment Input"
@@ -71,4 +71,4 @@ def test_placeholder_page_is_registered(page, title):
 
     assert not app.exception
     assert app.title[0].value == title
-    assert "Coming Soon" in app.info[0].value
+    assert "Live carrier quotes" in app.info[0].value
