@@ -1,7 +1,8 @@
 """Synthetic USPS Shipping Options, Domestic Prices and Service Standards."""
 
+from src.carrier_quotes import RESTRICTED_TIERS
 from src.carrier_providers.common import (
-    MockCarrierAdapter, Rate, commitment, identifier, member, money, objects, parse_date,
+    FixtureContext, MockCarrierAdapter, Rate, commitment, identifier, member, objects, parse_date,
 )
 
 SHIPPING_OPTIONS = "USPS Shipping Options"
@@ -28,6 +29,26 @@ def read_commitment(row):
     ))]
 
 
+def usable_price(offer, at):
+    return (
+        offer.complete_total and offer.total is not None and offer.currency == "USD"
+        and offer.package_confirmed and offer.pricing_tier != "Unknown"
+        and offer.tender != "Unknown" and offer.destination_type != "Unknown"
+        and (offer.pricing_tier not in RESTRICTED_TIERS or offer.pricing_eligibility_confirmed)
+        and offer.discounts != "Unknown" and offer.surcharges in ("None", "Included")
+        and (offer.provenance.expires_at is None or offer.provenance.expires_at > at)
+    )
+
+
+def same_terms(primary_context, fallback_context):
+    return bool(
+        primary_context.service_terms_key
+        and primary_context.service_terms_key == fallback_context.service_terms_key
+        and primary_context.shipment_match is True and fallback_context.shipment_match is True
+        and primary_context.conditions == fallback_context.conditions
+    )
+
+
 class USPSAdapter(MockCarrierAdapter):
     carrier = "USPS"
     config_key = "usps"
@@ -46,28 +67,48 @@ class USPSAdapter(MockCarrierAdapter):
             lambda row: read_commitment(row)
             if parse_date(member(row, "mailingDate")) == request.shipping_date else [], warnings,
         )
-        # The same service and tier represents a pricing alternative only once.
-        # Prefer Shipping Options. Use Domestic Prices when the option has no total.
-        fallback_keys = {(rate.code, rate.tier) for rate in fallback if money(rate.amount) is not None}
-        primary_keys = {(rate.code, rate.tier) for rate in primary if money(rate.amount) is not None}
         offers = []
-        for rates, reply, source, skipped in (
-            (primary, options, SHIPPING_OPTIONS, set()),
-            (fallback, prices, DOMESTIC_PRICES, primary_keys),
-        ):
-            for rate in rates:
-                key = rate.code, rate.tier
-                if key in skipped or (source == SHIPPING_OPTIONS and
-                                      money(rate.amount) is None and key in fallback_keys):
-                    continue
-                supplements = self.verified_supplements(standards, rate, request, applicable, warnings)
-                if source == DOMESTIC_PRICES:
-                    supplements.extend(self.verified_supplements(
-                        options, rate, request,
-                        [(item.code, item.commitment) for item in primary if (item.code, item.tier) == key],
-                        warnings,
+        fallback_by_key = {}
+        for rate in fallback:
+            fallback_by_key.setdefault((rate.code, rate.tier), []).append(rate)
+
+        as_of = max(options.retrieved_at, prices.retrieved_at) if primary and fallback else None
+        for rate in primary:
+            key = rate.code, rate.tier
+            supplements = self.verified_supplements(standards, rate, request, applicable, warnings)
+            offer = self.offer(rate, options, SHIPPING_OPTIONS, request, warnings, supplements)
+            candidates = fallback_by_key.get(key, ())
+            if candidates and not usable_price(offer, as_of):
+                replacements = []
+                for candidate in candidates:
+                    primary_context = options.context.get(key, FixtureContext())
+                    fallback_context = prices.context.get(key, FixtureContext())
+                    if not same_terms(primary_context, fallback_context):
+                        continue
+                    candidate_supplements = self.verified_supplements(
+                        standards, candidate, request, applicable, warnings,
+                    )
+                    candidate_supplements.extend(self.verified_supplements(
+                        options, candidate, request, [(rate.code, rate.commitment)], warnings,
                     ))
-                offers.append(self.offer(rate, reply, source, request, warnings, supplements))
+                    replacement = self.offer(
+                        candidate, prices, DOMESTIC_PRICES, request, warnings, candidate_supplements,
+                    )
+                    if usable_price(replacement, as_of):
+                        replacements.append(replacement)
+                unique = set(replacements)
+                if len(unique) == 1:
+                    offer = unique.pop()
+                    warnings.append(f"{DOMESTIC_PRICES}: used complete matching fallback for {rate.code}.")
+                else:
+                    warnings.append(f"{DOMESTIC_PRICES}: no unique complete fallback with matching terms for {rate.code}.")
+            offers.append(offer)
+
+        primary_keys = {(rate.code, rate.tier) for rate in primary}
+        for rate in fallback:
+            if (rate.code, rate.tier) not in primary_keys:
+                supplements = self.verified_supplements(standards, rate, request, applicable, warnings)
+                offers.append(self.offer(rate, prices, DOMESTIC_PRICES, request, warnings, supplements))
         covered = {rate.code for rate in (*primary, *fallback)}
         for code in dict.fromkeys(code for code, _ in applicable):
             if code not in covered:
