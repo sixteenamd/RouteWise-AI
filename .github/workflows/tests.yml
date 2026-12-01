@@ -27,6 +27,7 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
+            requirements-ml.txt
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Run pytest

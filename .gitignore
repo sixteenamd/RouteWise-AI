@@ -225,3 +225,8 @@ __marimo__/
 # Local environment variants
 .env.*
 !.env.example
+
+# Local ML datasets and generated model artifacts
+/data/
+/artifacts/
+/.streamlit/secrets.toml

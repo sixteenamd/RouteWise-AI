@@ -38,3 +38,10 @@ live in `src/`.
 The team guide covers Cloud setup, feature branches, GitHub Actions checks,
 suggested ownership, and private Streamlit Community Cloud deployment.
 [Team workflow](TEAM_WORKFLOW.md)
+
+## Historical ML experiments
+
+The offline Olist pipelines predict delivery delay and purchase-to-delivery
+duration for historical Brazilian marketplace orders. See the
+[reproduction steps and results](OLIST_MODEL_RESULTS.md) and the
+[optional OpenAI explanation plan](OPENAI_EXPLANATIONS_PLAN.md).
