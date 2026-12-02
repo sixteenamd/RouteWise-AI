@@ -45,3 +45,9 @@ The offline Olist pipelines predict delivery delay and purchase-to-delivery
 duration for historical Brazilian marketplace orders. See the
 [reproduction steps and results](OLIST_MODEL_RESULTS.md) and the
 [optional OpenAI explanation plan](OPENAI_EXPLANATIONS_PLAN.md).
+
+### U.S. delivery prediction research
+
+The U.S. Delivery Prediction research view reports model availability. See the
+[permissioned export contract and offline training guide](US_PREDICTION.md)
+for the data needed to validate parcel duration and delay risk.
