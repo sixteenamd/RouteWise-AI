@@ -16,7 +16,7 @@ RouteWise groups eligible quotes by the saved shipment, ship date, tender arrang
 - A user-supplied guarantee can be carrier-stated but unverified, explicitly not guaranteed, or unknown. An estimate is never evidence of a guarantee. The optional verified-only view excludes every manually entered quote. Future authenticated offers require a source reference and a check of actual applicability before qualifying.
 - Quotes stay in session memory, up to 30 per saved shipment. Editing package, ZIPs, mode or date clears quotes. Changing only the preference reranks them. No purchase flow or persistent quote history is included. Recheck quote validity with the carrier.
 
-Offline guidance uses the same ranking, guarantee filter and stored facts. Unsupported rows remain visible with their reasons. Olist, Amazon routing and USPS historical statistics stay separate from these comparisons.
+Offline guidance uses the same ranking, guarantee filter and stored facts. Unsupported rows remain visible with their reasons. The synthetic lab, Amazon routing and USPS historical statistics stay separate from these comparisons.
 
 ## Follow-up PR for disabled carrier adapters
 
@@ -29,8 +29,8 @@ This milestone adds the `CarrierAdapter`, `QuoteRequest` and `QuoteResponse` int
 ## Private deployment checklist
 
 1. Review the PR and its checks, then merge only when you are ready to release. The Streamlit app tracks `main`, so a merge can trigger a hosted rebuild. Keep the app private and use the existing deployment.
-2. In your authorized Streamlit workspace, verify that the app uses the existing private repository, branch `main`, entry point `app.py` and Python 3.12. Confirm the hosted build completes with the root requirements file. The checked-in Olist artifact, route bundle and PRC CSV must remain present. This release requires no service secrets.
+2. In your authorized Streamlit workspace, verify that the app uses the existing private repository, branch `main`, entry point `app.py` and Python 3.12. Confirm the hosted build completes with the root requirements file. The checked-in simulation artifact, route bundle and PRC CSV must remain present. This release requires no service secrets.
 3. In the deployed app with an authorized account, confirm **Shipment Input** is the landing page. Submit a domestic shipment, copy the summary, open each calculator and add two comparable test quotes you obtained. Check the ranking, unranked reasons, and offline follow-up. Remove test quotes afterward.
-4. Visit both Historical ML Demo research views, USPS Business Analytics and AI Recommendations. Confirm the U.S. ranker's weaker Kendall tau is shown and the assistant is offline. Check signed-out access in a separate browser context if you want to verify existing private restrictions. Leave sharing settings unchanged.
+4. Visit the ML Predictions research views, USPS Business Analytics and AI Recommendations. Confirm the U.S. ranker's weaker Kendall tau is shown and the assistant is offline. Check signed-out access in a separate browser context if you want to verify existing private restrictions. Leave sharing settings unchanged.
 
 A local Streamlit check does not establish the state of the private hosted deployment. The owner can review hosted build logs if the app fails to start. For local verification, install `requirements-dev.txt` and run `python -m pytest`. Runtime startup uses `requirements.txt` and `python -m streamlit run app.py`.
