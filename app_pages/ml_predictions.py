@@ -14,10 +14,32 @@ STATES = (
 )
 
 research = st.radio(
-    "Research dataset", ("Historical Olist (Brazil)", "U.S. Last-Mile Routing"), horizontal=True
+    "Research area",
+    ("Historical Olist (Brazil)", "U.S. Last-Mile Routing", "U.S. Delivery Prediction"),
+    horizontal=True,
 )
 if research == "U.S. Last-Mile Routing":
     render_routing()
+    st.stop()
+
+if research == "U.S. Delivery Prediction":
+    st.title("U.S. Delivery Prediction")
+    st.info("U.S. prediction model not yet available.")
+    st.write(
+        "The delivery-duration and delay-risk models each need permissioned U.S. parcel records "
+        "with carrier, service, origin and destination states, carrier acceptance times, "
+        "and actual delivery times. Delay risk also needs the original delivery deadline "
+        "and when it was recorded."
+    )
+    st.write(
+        "Archived NOAA forecasts and weather observations available at acceptance could help "
+        "explain disruptions. Any benefit would need to be measured on later shipments."
+    )
+    st.caption(
+        "The trained Olist model covers historical Brazilian orders. "
+        "The U.S. last-mile model was evaluated on historical route sequencing. "
+        "U.S. parcel duration and delay risk still need their own validation."
+    )
     st.stop()
 
 st.title("Historical ML Demo")
