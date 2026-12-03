@@ -175,7 +175,7 @@ def feature_support(fit, final):
     return support
 
 
-def fit_objective(cohorts, objective, archive=None):
+def fit_objective(cohorts, objective, archive=None, *, feature_builder=features, regressor=None):
     if objective == "delay":
         cohorts = tuple(frame.loc[frame.promised_at.notna()] for frame in cohorts)
     fit, calibration, final = cohorts
@@ -190,7 +190,7 @@ def fit_objective(cohorts, objective, archive=None):
     ):
         return None, dict(report, unavailable="Insufficient late or on-time cases in at least one period.")
 
-    x_fit, x_cal, x_final = (features(frame, objective, archive) for frame in cohorts)
+    x_fit, x_cal, x_final = (feature_builder(frame, objective, archive) for frame in cohorts)
     baseline_value = y_fit.mean() if objective == "delay" else y_fit.median()
     baseline = np.full(len(final), baseline_value)
     calibrator = None
@@ -202,7 +202,9 @@ def fit_objective(cohorts, objective, archive=None):
         raw = model.predict_proba(x_final)[:, 1]
         persistence = {"uncalibrated_brier": brier_score_loss(y_final, raw)}
     else:
-        model = build_pipeline(x_fit.columns, Ridge(alpha=10, solver="lsqr")).fit(x_fit, y_fit)
+        if regressor is None:
+            regressor = Ridge(alpha=10, solver="lsqr")
+        model = build_pipeline(x_fit.columns, regressor).fit(x_fit, y_fit)
         predicted = np.maximum(0, model.predict(x_final))
         radius = interval_radius(y_cal, np.maximum(0, model.predict(x_cal)))
         persistence = {

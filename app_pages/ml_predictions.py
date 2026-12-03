@@ -5,6 +5,7 @@ import skops.io
 import streamlit as st
 
 from app_pages.routing_research import render as render_routing
+from app_pages.us_simulation_lab import render as render_simulation
 from src.ml.duration_artifact import load_duration_model
 
 STATES = (
@@ -15,11 +16,16 @@ STATES = (
 
 research = st.radio(
     "Research area",
-    ("Historical Olist (Brazil)", "U.S. Last-Mile Routing", "U.S. Delivery Prediction"),
+    ("Historical Olist (Brazil)", "U.S. Last-Mile Routing", "U.S. Delivery Prediction",
+     "U.S. Delivery Simulation Lab"),
     horizontal=True,
 )
 if research == "U.S. Last-Mile Routing":
     render_routing()
+    st.stop()
+
+if research == "U.S. Delivery Simulation Lab":
+    render_simulation()
     st.stop()
 
 if research == "U.S. Delivery Prediction":

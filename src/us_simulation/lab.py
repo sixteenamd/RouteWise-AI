@@ -1,0 +1,46 @@
+"""Inference for the fixed, bundled synthetic demonstration."""
+
+import json
+from hashlib import sha256
+from pathlib import Path
+
+import pandas as pd
+import skops.io
+
+from src.us_simulation.simulator import WEATHER, predictions, scenario, scenario_features
+
+BUNDLE = Path(__file__).resolve().parents[2] / "models" / "us_simulation"
+MANIFEST_DIGEST = "e44cba129bfb6c221a18e017be47c48f03697f8f15d6835d664606e2c63e3229"
+TRUSTED_TYPES = ("numpy.dtype",)
+
+
+def load_simulation():
+    payload = (BUNDLE / "results.json").read_bytes()
+    if sha256(payload).hexdigest() != MANIFEST_DIGEST:
+        raise ValueError("Synthetic simulation manifest checksum mismatch.")
+    report = json.loads(payload)
+    if report.get("kind") != "synthetic_us_parcel_simulation" or report.get("schema_version") != 1:
+        raise ValueError("Unexpected simulation bundle.")
+    models = (BUNDLE / "models.skops").read_bytes()
+    if sha256(models).hexdigest() != report["models_sha256"]:
+        raise ValueError("Synthetic simulation model checksum mismatch.")
+    return skops.io.loads(models, trusted=list(TRUSTED_TYPES)), report
+
+
+def predict_scenario(models, carrier, service, origin, destination, day, weight, dimensions,
+                     weather_cases):
+    if not weather_cases or any(weather not in WEATHER for weather in weather_cases):
+        raise ValueError("Choose recognized simulation weather.")
+    shipment = scenario(carrier, service, origin, destination, day, weight, dimensions)
+    frame = pd.DataFrame([shipment] * len(weather_cases))
+    exposure = pd.Series(weather_cases)
+    duration = predictions(models["duration"], scenario_features(frame, "duration", exposure), "duration")
+    delay = predictions(models["delay"], scenario_features(frame, "delay", exposure), "delay")
+    radius = models["duration"][2]
+    results = [
+        {"weather": weather, "days": float(days),
+         "interval": (max(0.0, float(days) - radius), float(days) + radius),
+         "delay_risk": float(probability)}
+        for weather, days, probability in zip(weather_cases, duration, delay)
+    ]
+    return shipment["promised_at"], results
