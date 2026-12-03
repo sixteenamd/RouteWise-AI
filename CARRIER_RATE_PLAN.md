@@ -1,6 +1,6 @@
 # Phase 3 carrier rate integration plan
 
-> **Status:** The project has moved to a zero-cost historical ML review. See the [dataset feasibility and development plan](ML_FEASIBILITY.md) for the current proposal.
+> **Status:** See the [U.S. dataset review](US_KAGGLE_DATASETS.md) and [carrier comparison guide](US_CARRIER_COMPARISON.md) for the current scope.
 
 ## Scope and request flow
 

@@ -203,10 +203,13 @@ def test_artifact_requires_review_digest_and_coverage(tmp_path):
     model.predict.assert_not_called()
 
 
-def test_ui_displays_unavailable_notice_without_results():
+def test_ml_page_defaults_to_unavailable_predictions_and_shows_us_research():
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app_pages/ml_predictions.py").run()
-    app.radio[0].set_value("U.S. Delivery Prediction").run()
     assert not app.exception
+    assert app.radio[0].value == "U.S. Delivery Prediction"
+    assert app.radio[0].options == [
+        "U.S. Delivery Prediction", "U.S. Last-Mile Routing", "U.S. Delivery Simulation Lab",
+    ]
     assert app.info[0].value == "U.S. prediction model not yet available."
     assert not app.metric
 

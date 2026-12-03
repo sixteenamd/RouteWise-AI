@@ -190,7 +190,7 @@ def test_all_pages_work_without_network_or_synthetic_offers(monkeypatch):
     assert not app.dataframe
     assert "No quotes saved" in " ".join(item.value for item in app.markdown)
     for page, title in (
-        ("carrier_rates", "Carrier Rate Comparison"), ("ml_predictions", "Historical ML Demo"),
+        ("carrier_rates", "Carrier Rate Comparison"), ("ml_predictions", "U.S. Delivery Prediction"),
         ("recommendations", "AI Recommendations"), ("business_analytics", "Business Analytics"),
         ("shipment_input", "Shipment Input"),
     ):
