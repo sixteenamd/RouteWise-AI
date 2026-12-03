@@ -54,8 +54,17 @@ Choose the UTC cutoff timestamps using cohort completeness and the available tim
 - Separate fit, calibration and final holdout by acceptance timestamp. Fit uses delivery outcomes available by calibration start. Calibration uses outcomes available by holdout start. Holdout has a separate end of enrollment and later observation cutoff. Choose cohorts with adequate follow-up and assess whether late scans, missing promises, cancellations or unresolved deliveries bias inclusion. Use a fresh future holdout for any revisions made after inspecting the first holdout.
 - Duration predicts elapsed days from carrier acceptance to observed delivery. Compare regularized Ridge with the training median using MAE and RMSE. A split-conformal 90% interval uses held-back calibration residuals and reports achieved coverage on the final holdout. The nominal level depends on stable residuals and carries no guarantee under temporal shift.
 - Delay predicts delivery **after** the original deadline among shipments with confirmed delivery and eligible original deadlines. Compare regularized logistic regression with the fit-period late prevalence. A separate chronological set fits a sigmoid calibration model. Report Brier score, average precision and reliability bins with enough observations, overall and by carrier, service, origin/destination region and acceptance month. Include the raw classifier Brier score as a calibration reference. Unresolved and undelivered parcels are tracked separately. These models provide no prediction about failure to ever deliver.
-- Minimum gates are 100 eligible rows per period and 20 of each outcome class per period for delay. These gates prevent especially unstable estimates and alone confer no validation. Inspect subgroup support and degradation, comparison with baseline, interval coverage, and calibration before considering release. Release requires partner permission, independent review and a reviewed artifact. No fit or performance has been produced in this milestone.
+- Minimum gates are 100 eligible rows per period and 20 of each outcome class per period for delay. These gates prevent especially unstable estimates and alone confer no validation. Inspect subgroup support and degradation, comparison with baseline, interval coverage, and calibration before considering release. Release requires partner permission, independent review and a reviewed artifact. No model has been fitted or evaluated on real U.S. parcel data.
 - Saving a candidate writes a versioned local `.skops` artifact, a manifest with model/input checksums and cutoffs, and an aggregate evaluation report. The initial manifest is disabled for inference. An owner must review coverage and approve the manifest explicitly, and supply its SHA-256 over a separate trusted channel. Use the compatible sklearn environment and never trust raw or unreviewed artifacts. The offline inference gate only supports reviewed historical dates, carrier/service and region combinations observed sufficiently both during fit and holdout, and supported feature ranges and missingness. For live use, new temporal validation and a separate deployment decision are required.
+
+### Offline integration test
+
+Run `python -m pytest -q tests/test_us_prediction_integration.py` to exercise both
+estimators through the training CLI, chronological calibration and holdout
+evaluation, manifest review, and inference, with and without a weather archive.
+Pytest generates the synthetic shipment and weather inputs and saves the resulting
+artifacts in its temporary workspace. These runs check software behavior only.
+The synthetic results and artifacts are excluded from Streamlit and deployment.
 
 ## Optional NOAA features
 
