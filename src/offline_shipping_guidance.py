@@ -8,7 +8,8 @@ RATE_WORDS = {
     "cost", "price", "prices", "rate", "rates", "quote", "quotes", "cheap", "cheapest",
     "guarantee", "compare", "comparison", "faster", "fastest",
 }
-RESEARCH_WORDS = {"model", "olist", "amazon", "historic", "historical", "prediction", "accuracy", "accurate"}
+RESEARCH_WORDS = {"model", "amazon", "historic", "historical", "prediction", "accuracy", "accurate",
+                  "simulation", "synthetic", "routing"}
 SHIPMENT_WORDS = {"ship", "shipping", "preference", "fast", "balanced", "package"}
 
 
@@ -52,7 +53,7 @@ def explain_comparison(shipment, quotes, guaranteed_only=False):
     return answer
 
 
-def guide(question, prior_topic, shipment, historical, quotes=(), guaranteed_only=False):
+def guide(question, prior_topic, shipment, quotes=(), guaranteed_only=False):
     words = set(re.findall(r"[a-z]+", question.lower()))
     if words & RESEARCH_WORDS:
         topic = "research"
@@ -67,13 +68,14 @@ def guide(question, prior_topic, shipment, historical, quotes=(), guaranteed_onl
         answer = "Live USPS, UPS and FedEx rates and service commitments are unavailable here. "
         answer += explain_comparison(shipment, quotes, guaranteed_only)
     elif topic == "research":
-        answer = "Olist estimates describe historical Brazilian marketplace orders. U.S. routing research compares multi-stop sequences and cannot estimate your parcel's arrival."
-        if historical:
-            answer += f" Your historical Olist example estimated {historical['days']:.2f} days."
+        answer = (
+            "U.S. routing research compares historical multi-stop sequences. The U.S. Delivery "
+            "Simulation Lab uses synthetic parcels. Real U.S. parcel delivery predictions are unavailable."
+        )
     elif topic == "shipment":
         answer = "Compare carriers using the package's packed dimensions and weight, destination, and delivery deadline."
         if shipment:
             answer += f" Your saved preference is {shipment['priority']}."
     else:
-        answer = "Ask about carrier availability, shipment preferences, or the historical models."
+        answer = "Ask about carrier availability, shipment preferences, or the U.S. shipping research."
     return topic, answer

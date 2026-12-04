@@ -1,9 +1,9 @@
 # RouteWise-AI
 
-RouteWise AI is a BSAN 750 machine learning project focused on shipping and logistics.
-The first release collects domestic U.S. shipment details and displays a summary on
-the Carrier Rate Comparison page. Live carrier quotes, ML cost predictions,
-AI recommendations, and business analytics are planned for later releases.
+RouteWise AI is a BSAN 750 machine learning project focused on domestic U.S.
+shipping and logistics. Enter parcel details, compare user-supplied carrier
+quotes, and explore historical USPS analytics and offline shipping guidance.
+Live carrier APIs and OpenAI are disabled.
 
 ## Run the app
 
@@ -39,18 +39,13 @@ The team guide covers Cloud setup, feature branches, GitHub Actions checks,
 suggested ownership, and private Streamlit Community Cloud deployment.
 [Team workflow](TEAM_WORKFLOW.md)
 
-## Historical ML experiments
+## U.S. ML research
 
-The offline Olist pipelines predict delivery delay and purchase-to-delivery
-duration for historical Brazilian marketplace orders. See the
-[reproduction steps and results](OLIST_MODEL_RESULTS.md) and the
-[optional OpenAI explanation plan](OPENAI_EXPLANATIONS_PLAN.md).
-
-### U.S. delivery prediction research
-
-The U.S. Delivery Prediction research view reports model availability. See the
-[permissioned export contract and offline training guide](US_PREDICTION.md)
-for the data needed to validate parcel duration and delay risk.
-
-Explore the [U.S. Delivery Simulation Lab](US_SIMULATION.md) under ML Predictions
-for a synthetic demonstration of duration, intervals, and deadline risk.
+- [U.S. Last-Mile Routing](US_ROUTING_RESULTS.md) compares learned and heuristic
+  stop sequences on historical Amazon routes.
+- [U.S. Delivery Prediction](US_PREDICTION.md) documents the permissioned export
+  and validation required for operational parcel duration and delay predictions.
+- [U.S. Delivery Simulation Lab](US_SIMULATION.md) compares delivery-duration
+  and deadline-risk scenarios using synthetic parcels.
+- [Kaggle dataset review](US_KAGGLE_DATASETS.md) records which candidate sources
+  support further research and what is needed to obtain them.

@@ -96,19 +96,19 @@ def test_balanced_uses_documented_weights_and_zero_spread():
 
 def test_offline_answers_only_from_supported_context():
     shipment = SHIPMENT
-    historical = {"days": 9.41}
-    _, unavailable = guide("What are the rates?", None, shipment, historical)
+    _, unavailable = guide("What are the rates?", None, shipment)
     assert "No user-entered quotes" in unavailable
-    assert "9.41" not in unavailable
+    assert "USD 8.75" not in unavailable
 
     saved = [quote(), quote(carrier="UPS", total_text="8.75")]
-    topic, answer = guide("Compare my quotes", None, shipment, historical, saved)
+    topic, answer = guide("Compare my quotes", None, shipment, saved)
     assert "user-entered" in answer and "USD 8.75" in answer
     assert "delivery estimate: 2–4 calendar days" in answer
-    _, follow_up = guide("Why?", topic, shipment, historical, saved)
+    _, follow_up = guide("Why?", topic, shipment, saved)
     assert follow_up == answer
-    _, research = guide("Explain the Olist model", None, shipment, historical, saved)
-    assert "9.41 days" in research and "8.75" not in research
+    _, research = guide("Explain the simulation", None, shipment, saved)
+    assert "synthetic parcels" in research and "predictions are unavailable" in research
+    assert "8.75" not in research
 
 
 def test_streamlit_saves_quotes_and_reuses_them_in_offline_guidance():
@@ -204,7 +204,7 @@ def test_balanced_breakdown_and_offline_explanation_match():
     assert [(row.price_contribution, row.delivery_contribution) for row in rows] == [
         (Decimal("0"), Decimal("0.40")), (Decimal("0.60"), Decimal("0")),
     ]
-    _, answer = guide("Compare quotes", None, SHIPMENT | {"priority": "Balanced"}, None,
+    _, answer = guide("Compare quotes", None, SHIPMENT | {"priority": "Balanced"},
                       [row.quote for row in rows])
     assert "price contribution 0.000 + delivery contribution 0.400 = 0.400" in answer
     assert "guarantee: Unknown" in answer
