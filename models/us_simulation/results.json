@@ -1,0 +1,357 @@
+{
+  "schema_version": 1,
+  "kind": "synthetic_us_parcel_simulation",
+  "config": {
+    "seed": 4219,
+    "rows_per_period": 4000,
+    "weather_scale": 1.0,
+    "disruption_probability": 0.09,
+    "fixed_slowdown_days": 0.0,
+    "unresolved_probability": 0.04
+  },
+  "stress_config": {
+    "seed": 4220,
+    "rows_per_period": 4000,
+    "weather_scale": 1.8,
+    "disruption_probability": 0.24,
+    "fixed_slowdown_days": 1.4,
+    "unresolved_probability": 0.04
+  },
+  "intake": {
+    "input_rows": 16000,
+    "discarded_columns": 0,
+    "missing": {
+      "shipment_id": 0,
+      "origin_country": 0,
+      "destination_country": 0,
+      "origin_region": 0,
+      "destination_region": 0,
+      "carrier": 0,
+      "service": 0,
+      "status": 0,
+      "accepted_at": 0,
+      "observed_at": 0,
+      "delivered_at": 598,
+      "promised_at": 0,
+      "promise_recorded_at": 0,
+      "weight_oz": 0,
+      "length_in": 0,
+      "width_in": 0,
+      "height_in": 0
+    },
+    "invalid_or_missing_original_promise": 0,
+    "invalid_optional_measure": {
+      "weight_oz": 0,
+      "length_in": 0,
+      "width_in": 0,
+      "height_in": 0
+    },
+    "invalid": {
+      "shipment_id": 0,
+      "duplicate_id": 0,
+      "geography": 0,
+      "carrier_or_service": 0,
+      "status": 0,
+      "accepted_at": 0,
+      "delivered_at": 0,
+      "observed_at": 0,
+      "outcome_chronology": 0
+    },
+    "accepted_rows": 16000,
+    "status_counts": {
+      "delivered": 15402,
+      "undelivered": 116,
+      "censored": 482
+    },
+    "delivered_with_original_promise": 15402
+  },
+  "stress_intake": {
+    "input_rows": 4000,
+    "discarded_columns": 0,
+    "missing": {
+      "shipment_id": 0,
+      "origin_country": 0,
+      "destination_country": 0,
+      "origin_region": 0,
+      "destination_region": 0,
+      "carrier": 0,
+      "service": 0,
+      "status": 0,
+      "accepted_at": 0,
+      "observed_at": 0,
+      "delivered_at": 155,
+      "promised_at": 0,
+      "promise_recorded_at": 0,
+      "weight_oz": 0,
+      "length_in": 0,
+      "width_in": 0,
+      "height_in": 0
+    },
+    "invalid_or_missing_original_promise": 0,
+    "invalid_optional_measure": {
+      "weight_oz": 0,
+      "length_in": 0,
+      "width_in": 0,
+      "height_in": 0
+    },
+    "invalid": {
+      "shipment_id": 0,
+      "duplicate_id": 0,
+      "geography": 0,
+      "carrier_or_service": 0,
+      "status": 0,
+      "accepted_at": 0,
+      "delivered_at": 0,
+      "observed_at": 0,
+      "outcome_chronology": 0
+    },
+    "accepted_rows": 4000,
+    "status_counts": {
+      "delivered": 3845,
+      "undelivered": 37,
+      "censored": 118
+    },
+    "delivered_with_original_promise": 3845
+  },
+  "selection_mae_days": {
+    "ridge": 0.8777278087286973,
+    "random_forest": 0.920397993648326
+  },
+  "duration_model": "ridge",
+  "objectives": {
+    "duration": {
+      "holdout": {
+        "mae_days": 0.9193901178225461,
+        "rmse_days": 1.2702790315535013,
+        "baseline_mae_days": 1.7454124469834678,
+        "baseline_rmse_days": 2.0982021554465975,
+        "interval_holdout_coverage": 0.8956115294728642
+      },
+      "rows": {
+        "fit": 3853,
+        "calibration": 3845,
+        "holdout": 3851
+      },
+      "without_weather": {
+        "mae_days": 1.0323697916748231,
+        "rmse_days": 1.43481021264525,
+        "baseline_mae_days": 1.7454124469834678,
+        "baseline_rmse_days": 2.0982021554465975,
+        "interval_holdout_coverage": 0.8984679304076864
+      },
+      "importance": {
+        "Carrier and service": 0.05495768325507444,
+        "Geography, distance and planned delivery": 0.8261303224416985,
+        "Season and calendar": 0.056608182384035866,
+        "Package size and weight": 0.024381938336317743,
+        "Weather scenario": 0.23909471042938812
+      },
+      "stress": {
+        "mae_days": 2.486300170314452,
+        "rmse_days": 2.9832990299980877,
+        "baseline_mae_days": 2.6803424360641523,
+        "baseline_rmse_days": 3.393094013087473,
+        "interval_holdout_coverage": 0.48062418725617684
+      },
+      "other_duration_model": {
+        "name": "random_forest",
+        "mae_days": 0.9520290507824875,
+        "rmse_days": 1.3148250548699632,
+        "baseline_mae_days": 1.7454124469834678,
+        "baseline_rmse_days": 2.0982021554465975
+      }
+    },
+    "delay": {
+      "holdout": {
+        "brier": 0.14247130256435642,
+        "baseline_brier": 0.18972547608276413,
+        "average_precision": 0.6307781897383917,
+        "baseline_average_precision": 0.25421968319916904,
+        "positive_count": 979,
+        "calibration": [
+          {
+            "range": [
+              0.0,
+              0.2
+            ],
+            "count": 2247,
+            "mean_probability": 0.10604261124569281,
+            "observed_frequency": 0.11481975967957277
+          },
+          {
+            "range": [
+              0.2,
+              0.4
+            ],
+            "count": 890,
+            "mean_probability": 0.2862539683743458,
+            "observed_frequency": 0.30674157303370786
+          },
+          {
+            "range": [
+              0.4,
+              0.6
+            ],
+            "count": 401,
+            "mean_probability": 0.48715587273621197,
+            "observed_frequency": 0.486284289276808
+          },
+          {
+            "range": [
+              0.6,
+              0.8
+            ],
+            "count": 135,
+            "mean_probability": 0.6784951669513453,
+            "observed_frequency": 0.6222222222222222
+          },
+          {
+            "range": [
+              0.8,
+              1.0
+            ],
+            "count": 178,
+            "mean_probability": 0.9303403255731943,
+            "observed_frequency": 0.949438202247191
+          }
+        ]
+      },
+      "rows": {
+        "fit": 3853,
+        "calibration": 3845,
+        "holdout": 3851
+      },
+      "without_weather": {
+        "brier": 0.1829330668511382,
+        "baseline_brier": 0.18972547608276413,
+        "average_precision": 0.36062733508506184,
+        "baseline_average_precision": 0.25421968319916904,
+        "positive_count": 979,
+        "calibration": [
+          {
+            "range": [
+              0.0,
+              0.2
+            ],
+            "count": 1068,
+            "mean_probability": 0.17327987627554486,
+            "observed_frequency": 0.18071161048689138
+          },
+          {
+            "range": [
+              0.2,
+              0.4
+            ],
+            "count": 2604,
+            "mean_probability": 0.265773428542257,
+            "observed_frequency": 0.2665130568356375
+          },
+          {
+            "range": [
+              0.4,
+              0.6
+            ],
+            "count": 174,
+            "mean_probability": 0.45406620028191474,
+            "observed_frequency": 0.5229885057471264
+          }
+        ]
+      },
+      "importance": {
+        "Carrier and service": 0.0014830008076417989,
+        "Geography, distance and planned delivery": 0.003202624347251909,
+        "Season and calendar": 0.009556115156447081,
+        "Package size and weight": 0.0054568962781282315,
+        "Weather scenario": 0.08095326846779641
+      },
+      "stress": {
+        "brier": 0.501694880760596,
+        "baseline_brier": 0.4964524860117443,
+        "average_precision": 0.9477620423280143,
+        "baseline_average_precision": 0.8501950585175553,
+        "positive_count": 3269,
+        "calibration": [
+          {
+            "range": [
+              0.0,
+              0.2
+            ],
+            "count": 2263,
+            "mean_probability": 0.10646301978936307,
+            "observed_frequency": 0.7666813963764914
+          },
+          {
+            "range": [
+              0.2,
+              0.4
+            ],
+            "count": 892,
+            "mean_probability": 0.2898272134144031,
+            "observed_frequency": 0.9517937219730942
+          },
+          {
+            "range": [
+              0.4,
+              0.6
+            ],
+            "count": 346,
+            "mean_probability": 0.4847986566568697,
+            "observed_frequency": 0.9855491329479769
+          },
+          {
+            "range": [
+              0.6,
+              0.8
+            ],
+            "count": 181,
+            "mean_probability": 0.6820759659429502,
+            "observed_frequency": 1.0
+          },
+          {
+            "range": [
+              0.8,
+              1.0
+            ],
+            "count": 163,
+            "mean_probability": 0.9271753566393844,
+            "observed_frequency": 1.0
+          }
+        ]
+      },
+      "uncalibrated_brier": 0.1424612519143469,
+      "precision_recall": [
+        {
+          "threshold": 0.05,
+          "precision": 0.26137281292059217,
+          "recall": 0.9918283963227783
+        },
+        {
+          "threshold": 0.1,
+          "precision": 0.32251003283473184,
+          "recall": 0.9029622063329928
+        },
+        {
+          "threshold": 0.2,
+          "precision": 0.449501246882793,
+          "recall": 0.7364657814096016
+        },
+        {
+          "threshold": 0.4,
+          "precision": 0.6274509803921569,
+          "recall": 0.4576098059244127
+        },
+        {
+          "threshold": 0.6,
+          "precision": 0.8083067092651757,
+          "recall": 0.25842696629213485
+        },
+        {
+          "threshold": 0.8,
+          "precision": 0.949438202247191,
+          "recall": 0.17262512768130744
+        }
+      ]
+    }
+  },
+  "models_sha256": "894a6002b6afe085e3ccf2a47143f22b66e81336f69969e291dfcabfa5ad0702"
+}

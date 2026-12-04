@@ -51,3 +51,6 @@ duration for historical Brazilian marketplace orders. See the
 The U.S. Delivery Prediction research view reports model availability. See the
 [permissioned export contract and offline training guide](US_PREDICTION.md)
 for the data needed to validate parcel duration and delay risk.
+
+Explore the [U.S. Delivery Simulation Lab](US_SIMULATION.md) under ML Predictions
+for a synthetic demonstration of duration, intervals, and deadline risk.
