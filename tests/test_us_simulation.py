@@ -62,6 +62,29 @@ def test_synthetic_bundle_is_pinned_and_separate_from_operational_loader(tmp_pat
         assert 0 <= result["delay_risk"] <= 1
 
 
+def test_streamlit_lab_labels_historical_date_and_shows_distribution_shift():
+    path = Path(__file__).resolve().parents[1] / "app_pages/ml_predictions.py"
+    app = AppTest.from_file(path).run()
+    app.radio[0].set_value("U.S. Delivery Simulation Lab").run()
+    assert not app.exception and not app.error
+    assert app.date_input[0].label == "Historical simulation date (2025, UTC)"
+    assert app.date_input[0].value == date(2025, 11, 24)
+
+    comparison = app.table[0].value.set_index("Synthetic metric")
+    assert comparison.loc["90% interval coverage"].to_dict() == {
+        "Normal holdout": "89.6%", "Stress test": "48.1%",
+    }
+    assert comparison.loc["Delay Brier score"].to_dict() == {
+        "Normal holdout": "0.142", "Stress test": "0.502",
+    }
+    explanation = next(item.value for item in app.markdown if "Distribution shift occurs" in item.value)
+    assert "same trained models" in explanation
+    assert "more frequent disruptions" in explanation
+    assert "probabilities became less accurate" in explanation
+    assert "Both evaluations use synthetic shipments." in explanation
+    assert any("Lower Brier scores are better." in item.value for item in app.caption)
+
+
 def test_streamlit_lab_submits_and_does_not_enable_operational_predictions():
     path = Path(__file__).resolve().parents[1] / "app_pages/ml_predictions.py"
     app = AppTest.from_file(path).run()
