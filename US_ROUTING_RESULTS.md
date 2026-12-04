@@ -1,6 +1,6 @@
 # U.S. last-mile stop-sequence results
 
-This model learns to imitate historical **multi-stop Amazon delivery routes**. The U.S. Shipment Planner still handles single-parcel inputs. Historical Olist remains a separate Brazilian duration demonstration. The routing model provides no USPS, UPS or FedEx price, parcel delivery time, or late-arrival probability.
+This model learns to imitate historical **multi-stop Amazon delivery routes**. The U.S. Shipment Planner still handles single-parcel inputs. The routing model provides no USPS, UPS or FedEx price, parcel delivery time, or late-arrival probability.
 
 ## Release audit and evaluation integrity
 
@@ -60,4 +60,4 @@ python -m src.routing.export_research data/eval_route_data.json artifacts/routin
   artifacts/routing/evaluation.json artifacts/routing/research.json
 ```
 
-The repository contains reviewed numeric coefficients, aggregate metrics and five derived display examples selected by stop count per metro. The examples omit original route and stop identifiers, absolute coordinates and addresses. Their display offsets are rounded to 0.1 km after inference. This separate, versioned research bundle is ready for the companion Streamlit PR. The app can read it offline without credentials, training data or model deserialization. Historical Olist and request handling for the U.S. Shipment Planner remain separate. [Display contract](ROUTING_RESULT_CONTRACT.md)
+The repository contains reviewed numeric coefficients, aggregate metrics and five derived display examples selected by stop count per metro. The examples omit original route and stop identifiers, absolute coordinates and addresses. Their display offsets are rounded to 0.1 km after inference. This separate, versioned research bundle is ready for the companion Streamlit PR. The app can read it offline without credentials, training data or model deserialization. U.S. parcel modeling and the shipment planner are independent of routing inference. [Display contract](ROUTING_RESULT_CONTRACT.md)
