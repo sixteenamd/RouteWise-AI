@@ -28,8 +28,11 @@ def render():
             "Simulated carrier service", tuple(SERVICE_DAYS),
             format_func=lambda choice: f"{choice[0]} · {choice[1].replace('_', ' ').title()}",
         )
-        day = b.date_input("Simulated acceptance date (UTC)", date(2025, 11, 24),
-                           min_value=date(2025, 1, 1), max_value=date(2025, 12, 15))
+        day = b.date_input(
+            "Historical simulation date (2025, UTC)", date(2025, 11, 24),
+            min_value=date(2025, 1, 1), max_value=date(2025, 12, 15),
+            help="Choose a simulated carrier-acceptance date from January 1 through December 15, 2025.",
+        )
         origin = a.selectbox("Origin state", tuple(LOCATIONS), index=1)
         destination = b.selectbox("Destination state", tuple(LOCATIONS), index=3)
         weight = a.number_input("Weight (oz)", 4.0, 320.0, value=32.0)
@@ -68,9 +71,35 @@ def render():
             st.write(f"Scenario B vs. A · {delta:+.1f} simulated days · {risk_delta:+.1f} percentage points")
             st.caption("Interval coverage was measured under the simulator's original assumptions.")
 
+    duration = report["objectives"]["duration"]
+    delay = report["objectives"]["delay"]
+    st.subheader("Normal vs. stress-test performance")
+    st.table([
+        {
+            "Synthetic metric": "90% interval coverage",
+            "Normal holdout": f"{duration['holdout']['interval_holdout_coverage']:.1%}",
+            "Stress test": f"{duration['stress']['interval_holdout_coverage']:.1%}",
+        },
+        {
+            "Synthetic metric": "Delay Brier score",
+            "Normal holdout": f"{delay['holdout']['brier']:.3f}",
+            "Stress test": f"{delay['stress']['brier']:.3f}",
+        },
+    ])
+    st.caption(
+        "Coverage is the share of simulated delivery times inside the prediction interval. "
+        "The Brier score measures the average squared error of the deadline-miss probabilities. "
+        "Lower Brier scores are better."
+    )
+    st.write(
+        "Distribution shift occurs when conditions change from those the models learned from. "
+        "The stress test used the same trained models and introduced stronger weather delays, "
+        "more frequent disruptions, and a network-wide slowdown. Fewer deliveries fell inside "
+        "the intervals, and the deadline-miss probabilities became less accurate. "
+        "Both evaluations use synthetic shipments."
+    )
+
     with st.expander("Evaluation on synthetic shipments"):
-        duration = report["objectives"]["duration"]
-        delay = report["objectives"]["delay"]
         st.caption("Evaluation uses a later simulated year held out from fitting and calibration.")
         st.table([
             {"Synthetic metric": "Duration MAE (days)", "Model": f"{duration['holdout']['mae_days']:.3f}",
