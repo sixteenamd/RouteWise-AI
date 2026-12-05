@@ -160,6 +160,110 @@ def test_streamlit_saves_quotes_and_reuses_them_in_offline_guidance():
     assert "Destination ZIP: 01234" in app.code[0].value
 
 
+def press(app, label):
+    next(button for button in app.button if button.label == label).click().run()
+    assert not app.exception
+
+
+def assert_clean_quote(app, carrier):
+    assert app.selectbox(key="quote_carrier").value == carrier
+    assert app.selectbox(key="quote_estimate_type").value == ESTIMATE_TYPES[0]
+    assert app.text_input(key="quote_service").value == ""
+    assert app.text_input(key="quote_total").value == ""
+    assert app.selectbox(key="quote_guarantee").value == GUARANTEES[0]
+    assert app.text_area(key="quote_qualifications").value == ""
+    for key in ("complete", "package_confirmed", "pricing_eligible"):
+        assert app.checkbox(key=f"quote_{key}").value is False
+    for key in ("pricing_tier", "tender", "destination_type", "discounts", "surcharges"):
+        assert app.selectbox(key=f"quote_{key}").value == "Unknown"
+
+
+def test_saving_usps_quote_clears_fields_and_prevents_stale_ups_quote():
+    app = AppTest.from_file(APP).run()
+    app.selectbox[0].set_value("Fastest")
+    press(app, "Compare Shipping Options")
+    shipment = app.session_state["shipment"].copy()
+    app.switch_page("app_pages/carrier_rates.py").run()
+    app.selectbox(key="quote_carrier").set_value("USPS").run()
+    app.selectbox(key="quote_estimate_type").set_value(ESTIMATE_TYPES[3]).run()
+    app.text_input(key="quote_service").set_value("Ground Advantage")
+    app.text_input(key="quote_total").set_value("10.00")
+    app.selectbox(key="quote_guarantee").set_value(GUARANTEES[2])
+    app.text_area(key="quote_qualifications").set_value("Example USPS condition")
+    app.selectbox(key="quote_pricing_tier").set_value("Account")
+    app.selectbox(key="quote_calendar").set_value("Mon–Sat except U.S. federal holidays")
+    app.number_input(key="quote_lower").set_value(2)
+    app.number_input(key="quote_upper").set_value(4)
+    for key in ("complete", "package_confirmed", "pricing_eligible"):
+        app.checkbox(key=f"quote_{key}").check()
+    press(app, "Save quote")
+    assert not app.error and app.success
+    saved = app.session_state["carrier_quotes"][0]
+    assert saved.carrier == "USPS"
+    assert saved.complete_total and saved.package_confirmed and saved.pricing_eligibility_confirmed
+    assert (saved.lower, saved.upper) == (2, 4)
+    assert_clean_quote(app, None)
+
+    app.selectbox(key="quote_carrier").set_value("UPS").run()
+    assert_clean_quote(app, "UPS")
+    press(app, "Save quote")
+    assert "service name" in app.error[0].value
+    assert app.session_state["carrier_quotes"] == [saved]
+
+    app.selectbox(key="quote_estimate_type").set_value(ESTIMATE_TYPES[3]).run()
+    assert app.number_input(key="quote_lower").value is None
+    assert app.number_input(key="quote_upper").value is None
+    assert app.selectbox(key="quote_calendar").value == "Unknown"
+    app.selectbox(key="quote_estimate_type").set_value(ESTIMATE_TYPES[0]).run()
+    app.text_input(key="quote_service").set_value("Ground")
+    app.text_input(key="quote_total").set_value("11.00")
+    press(app, "Save quote")
+    assert not app.error
+    second = app.session_state["carrier_quotes"][1]
+    assert second.carrier == "UPS"
+    assert not second.complete_total and not second.package_confirmed and not second.pricing_eligibility_confirmed
+    assert app.session_state["shipment"] == shipment
+    assert_clean_quote(app, None)
+
+
+def test_editing_retains_saved_values_and_carrier_change_clears_the_draft():
+    app = AppTest.from_file(APP).run()
+    press(app, "Compare Shipping Options")
+    app.switch_page("app_pages/carrier_rates.py").run()
+    app.selectbox(key="quote_carrier").set_value("USPS").run()
+    app.text_input(key="quote_service").set_value("Priority Mail")
+    app.text_input(key="quote_total").set_value("15.25")
+    app.checkbox(key="quote_complete").check()
+    app.checkbox(key="quote_package_confirmed").check()
+    press(app, "Save quote")
+    assert not app.error
+
+    press(app, "Edit selected quote")
+    assert app.selectbox(key="quote_carrier").value == "USPS"
+    assert app.text_input(key="quote_service").value == "Priority Mail"
+    assert app.text_input(key="quote_total").value == "15.25"
+    assert app.checkbox(key="quote_complete").value
+    assert app.checkbox(key="quote_package_confirmed").value
+    app.text_input(key="quote_total").set_value("16.25")
+    press(app, "Save quote")
+    assert not app.error
+    [saved] = app.session_state["carrier_quotes"]
+    assert str(saved.total) == "16.25"
+    assert saved.service == "Priority Mail" and saved.complete_total and saved.package_confirmed
+
+    press(app, "Edit selected quote")
+    app.selectbox(key="quote_carrier").set_value("UPS").run()
+    assert_clean_quote(app, "UPS")
+    assert app.session_state["quote_edit_index"] == 0
+    assert app.session_state["carrier_quotes"] == [saved]
+    app.selectbox(key="quote_carrier").set_value("FedEx").run()
+    assert_clean_quote(app, "FedEx")
+    press(app, "Start new quote")
+    assert_clean_quote(app, None)
+    assert app.session_state["quote_edit_index"] is None
+    assert app.session_state["carrier_quotes"] == [saved]
+
+
 def test_unknown_surcharges_and_unconfirmed_package_are_not_equivalent():
     rows = compare([
         quote(surcharges="Unknown"), quote(discounts="Unknown"),
