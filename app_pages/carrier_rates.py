@@ -25,31 +25,33 @@ st.subheader("Shipment summary")
 with st.expander("Copy shipment summary", expanded=True):
     st.code(shipment_summary(shipment), language=None)
 
-def fill_editor(values):
-    for field, value in values.items():
+def reset_editor(values=None, *, edit_index=None, issues=()):
+    defaults = {
+        "carrier": None, "estimate_type": ESTIMATE_TYPES[0], "service": "", "total": "",
+        "ship": shipment["shipping_date"], "obtained": date.today(),
+        "guarantee": GUARANTEES[0], "complete": False,
+        "qualifications": "", "delivery": None, "lower": None, "upper": None,
+        "package_confirmed": False, "pricing_eligible": False,
+        **{field: "Unknown" for field in CONDITIONS},
+    }
+    for field, value in (defaults | (values or {})).items():
         st.session_state[f"quote_{field}"] = value
+    st.session_state["quote_paste"] = ""
+    st.session_state["quote_edit_index"] = edit_index
+    st.session_state["quote_parse_issues"] = issues
 
 
 def parse_paste():
-    raw = st.session_state.get("quote_paste", "")
-    st.session_state["quote_paste"] = ""
-    fields, issues = extract_quote(raw)
-    defaults = {
-        "carrier": None, "estimate_type": ESTIMATE_TYPES[0], "service": "", "total": "",
-        "ship": None, "obtained": None, "guarantee": GUARANTEES[0], "complete": False,
-        "qualifications": "", "delivery": None, "lower": None, "upper": None,
-        "package_confirmed": False, "pricing_eligible": False, **{field: "Unknown" for field in CONDITIONS},
-    }
-    fill_editor(defaults | fields)
-    st.session_state["quote_edit_index"] = None
-    st.session_state["quote_parse_issues"] = issues or [
+    fields, issues = extract_quote(st.session_state.get("quote_paste", ""))
+    notices = issues or [
         "Review the extracted fields. Fill in any missing conditions shown below."
         if fields else "No supported fields were found. Enter the quote details below."
     ]
+    reset_editor({"ship": None, "obtained": None} | fields, issues=notices)
 
 
 def edit_quote(index, quote):
-    fill_editor({
+    reset_editor({
         "carrier": quote.carrier, "estimate_type": quote.estimate_type,
         "service": quote.service, "total": str(quote.total) if quote.total is not None else "",
         "ship": quote.shipping_date, "obtained": quote.obtained, "guarantee": quote.guarantee_status,
@@ -58,16 +60,31 @@ def edit_quote(index, quote):
         "package_confirmed": quote.package_confirmed,
         "pricing_eligible": quote.pricing_eligibility_confirmed,
         **{field: getattr(quote, field) for field in CONDITIONS},
-    })
-    st.session_state["quote_edit_index"] = index
-    st.session_state["quote_parse_issues"] = []
+    }, edit_index=index)
+
+
+def change_carrier(previous):
+    # Selecting the first carrier can complete pasted details that lack a carrier.
+    if previous is not None:
+        reset_editor({"carrier": st.session_state["quote_carrier"]},
+                     edit_index=st.session_state.get("quote_edit_index"))
+
+
+def remove_quote(index):
+    save_quotes([quote for i, quote in enumerate(get_saved_quotes()) if i != index])
+    reset_editor()
 
 
 st.subheader("Add a user-supplied quote")
 st.caption("Enter only shipping details. Remove street addresses, account numbers and tracking numbers before pasting.")
+if st.session_state.pop("quote_saved", False):
+    # Streamlit only allows writing widget values before rendering or in callbacks.
+    reset_editor()
+    st.success("User-entered quote saved.")
 quotes = get_saved_quotes()
 edit_index = st.session_state.get("quote_edit_index")
 if len(quotes) < 30 or edit_index is not None:
+    st.button("Start new quote", on_click=reset_editor)
     with st.expander("Paste one quote from an official calculator"):
         st.text_area("Quote text", key="quote_paste", max_chars=6000,
                      help="Supported text includes labeled totals, dates, transit windows and pricing conditions.")
@@ -76,11 +93,10 @@ if len(quotes) < 30 or edit_index is not None:
         st.info(issue)
     if edit_index is not None:
         st.caption(f"Editing saved quote {edit_index + 1}.")
-    def reset_pricing_eligibility():
-        st.session_state["quote_pricing_eligible"] = False
 
+    previous_carrier = st.session_state.get("quote_carrier")
     carrier = st.selectbox("Carrier and quote source", list(CARRIER_TOOLS), index=None,
-                           key="quote_carrier", on_change=reset_pricing_eligibility)
+                           key="quote_carrier", on_change=change_carrier, args=(previous_carrier,))
     estimate_type = st.selectbox("Delivery estimate type", ESTIMATE_TYPES, key="quote_estimate_type")
     for key, default in (("quote_ship", shipment["shipping_date"]), ("quote_obtained", date.today())):
         if key not in st.session_state:
@@ -140,9 +156,8 @@ if len(quotes) < 30 or edit_index is not None:
             else:
                 quotes[edit_index] = quote
             save_quotes(quotes)
-            st.session_state["quote_edit_index"] = None
-            st.session_state["quote_parse_issues"] = []
-            st.success("User-entered quote saved.")
+            st.session_state["quote_saved"] = True
+            st.rerun()
 
 st.subheader("Saved user-entered quotes")
 priority = shipment["priority"]
@@ -206,7 +221,4 @@ st.dataframe(pd.DataFrame([
 selected = st.selectbox("Quote to remove", range(len(quotes)),
                         format_func=lambda i: f"{i + 1}. {quotes[i].carrier} · {quotes[i].service}")
 st.button("Edit selected quote", on_click=edit_quote, args=(selected, quotes[selected]))
-if st.button("Remove selected quote"):
-    st.session_state["quote_edit_index"] = None
-    save_quotes([quote for index, quote in enumerate(quotes) if index != selected])
-    st.rerun()
+st.button("Remove selected quote", on_click=remove_quote, args=(selected,))

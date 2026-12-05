@@ -88,3 +88,35 @@ def test_paste_confirmation_and_correction_save_without_retaining_raw_text():
     next(button for button in app.button if button.label == "Save quote").click().run()
     assert len(app.session_state["carrier_quotes"]) == 1
     assert "discount eligibility" in app.dataframe[0].value["Unranked reason"].iloc[0]
+
+    app.text_area(key="quote_paste").set_value(
+        COPY.replace("2026-12-01", today).replace("USPS", "UPS").replace("Ground Advantage", "Ground")
+    )
+    next(button for button in app.button if button.label == "Extract quote details").click().run()
+    assert not app.exception and not app.error
+    assert app.selectbox(key="quote_carrier").value == "UPS"
+    assert app.text_input(key="quote_service").value == "Ground"
+    assert app.text_input(key="quote_total").value == "12.50"
+    assert app.checkbox(key="quote_complete").value
+    assert not app.checkbox(key="quote_package_confirmed").value
+    app.selectbox(key="quote_carrier").set_value("FedEx").run()
+    assert app.text_input(key="quote_service").value == ""
+    assert app.text_input(key="quote_total").value == ""
+    assert not app.checkbox(key="quote_complete").value
+    assert len(app.session_state["carrier_quotes"]) == 1
+
+
+def test_paste_without_carrier_keeps_extracted_fields_when_first_carrier_is_selected():
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
+    app.button[0].click().run()
+    app.switch_page("app_pages/carrier_rates.py").run()
+    app.text_area(key="quote_paste").set_value("Total: $18.50\nTransit: 2–4 calendar days")
+    next(button for button in app.button if button.label == "Extract quote details").click().run()
+    assert app.selectbox(key="quote_carrier").value is None
+    app.selectbox(key="quote_carrier").set_value("FedEx").run()
+    assert not app.exception and not app.error
+    assert app.text_input(key="quote_total").value == "18.50"
+    assert app.selectbox(key="quote_estimate_type").value == ESTIMATE_TYPES[2]
+    assert app.number_input(key="quote_lower").value == 2
+    assert app.number_input(key="quote_upper").value == 4
+    assert not app.checkbox(key="quote_package_confirmed").value
