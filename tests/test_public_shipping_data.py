@@ -90,6 +90,7 @@ def test_mixed_cheapest_evidence_is_visible_on_both_pages_and_in_the_assistant(m
     monkeypatch.setattr("src.education.prediction.retail_estimate", dated_retail)
     app = AppTest.from_file(APP).run()
     next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
+    app.switch_page("app_pages/ml_predictions.py").run()
     shipment = app.session_state["shipment"]
     app.session_state["carrier_quotes"] = [entered_quote("UPS", "Ground", "12.00", shipment)]
     next(box for box in app.selectbox if box.label == "Compare by").set_value("Cheapest").run()
