@@ -57,7 +57,7 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
     if intent == "weather":
         active = [snapshot for snapshot in alerts.values() if fresh(snapshot)]
         if not active:
-            return "No fresh NWS alert result is available. Run the current conditions check in Predict delivery."
+            return "No fresh NWS alert result is available. Check current shipping conditions in Delivery Dashboard."
         messages = []
         for snapshot in active:
             events = [f"{item['event']} in {item['area']} (issued {item['issued']})" for item in active_items(snapshot)]
@@ -67,10 +67,10 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
     if intent == "tracking":
         if not tracking:
             return "No tracking records are saved in your private history."
-        latest = tracking[0]
-        if not latest["events"]:
-            return f"{latest['carrier']} tracking ending {latest['number'][-4:]} has no recorded events."
-        event = latest["events"][0]
+        recorded = [(item, event) for item in tracking for event in item["events"]]
+        if not recorded:
+            return "Your saved tracking numbers have no recorded events."
+        latest, event = max(recorded, key=lambda entry: entry[1]["timestamp"])
         return (f"{event['source']} event for {latest['carrier']} tracking ending {latest['number'][-4:]}. "
                 f"{event['status']} at {event['timestamp']}.")
     if intent == "actual_transit":
@@ -89,7 +89,7 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
         return f"Most-used carrier in your saved records: {leaders}, with {high} shipment(s) each."
     if intent in ("prediction", "recommendation", "snow", "lowest_risk"):
         if not result:
-            return None if intent == "recommendation" else "Run Predict delivery to ask about this shipment."
+            return None if intent == "recommendation" else "Select Analyze My Shipment in Shipment Planner first."
         options = result["options"]
         if intent == "recommendation":
             winner, explanation = recommendation(options, quotes, shipment, result["speed"])

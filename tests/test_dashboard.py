@@ -99,6 +99,7 @@ def test_offline_tracking_and_actual_transit_tools_use_recorded_evidence():
     }
     tracking = [{"shipment_id": "example", "number": "1Z999AA10123456784", "carrier": "UPS",
                  "events": events[::-1]}]
+    empty_tracking = {"shipment_id": None, "number": "123456789012", "carrier": "FEDEX", "events": []}
     context = dict(records=[record], shipment=None, result=None, quotes=(), alerts={}, usps_note="",
                    predict=Mock(), tracking=tracking)
     for question, expected in (
@@ -110,6 +111,9 @@ def test_offline_tracking_and_actual_transit_tools_use_recorded_evidence():
         report = answer(offline_intent(question), question, **context)
         assert expected in report
         assert tracking[0]["number"] not in report
+    context["tracking"] = [empty_tracking, *tracking]
+    report = answer("tracking", "What's my latest scan?", **context)
+    assert "Delivered" in report and "6784" in report
 
 
 def test_tracking_ui_saves_unverified_events_and_shows_official_link():
