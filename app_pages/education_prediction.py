@@ -125,7 +125,8 @@ def render():
 def show_result(result):
     shipment, options = result["shipment"], result["options"]
     quotes = get_saved_quotes()
-    priority = st.selectbox("Compare by", SHIPPING_PRIORITIES, index=SHIPPING_PRIORITIES.index(shipment["priority"]))
+    st.session_state.setdefault("education_comparison_priority", shipment["priority"])
+    priority = st.selectbox("Compare by", SHIPPING_PRIORITIES, key="education_comparison_priority")
     if priority != shipment["priority"]:
         shipment = shipment | {"priority": priority}
         save_shipment(shipment)

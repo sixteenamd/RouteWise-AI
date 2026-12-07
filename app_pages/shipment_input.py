@@ -62,6 +62,7 @@ if submitted:
         st.error(error)
     if not errors:
         save_shipment(shipment)
+        st.session_state.pop("education_comparison_priority", None)
         st.session_state["education_open"] = True
         st.session_state["education_mode"] = True
         st.switch_page("app_pages/ml_predictions.py")
