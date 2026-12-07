@@ -4,11 +4,12 @@ import pandas as pd
 import streamlit as st
 
 from src.quote_parser import extract_quote
+from src.education.prediction import SYNTHETIC_NOTICE, option_key, price_matches, rank_options, service_name
 
 from src.carrier_quotes import CARRIER_TOOLS, CONDITIONS, ESTIMATE_TYPES, GUARANTEES, RESTRICTED_TIERS, compare_quotes, create_quote
 from src.state import get_saved_quotes, get_saved_shipment, save_quotes, shipment_summary
 
-st.title("Carrier Rate Comparison")
+st.title("Carrier Comparison")
 st.caption("U.S. Shipping Planner")
 st.info("Live carrier quotes aren’t available yet. Enter quotes you obtained yourself. RouteWise AI does not verify prices, delivery estimates or guarantees.")
 
@@ -18,7 +19,7 @@ for column, (carrier, url) in zip(st.columns(3), CARRIER_TOOLS.items()):
 shipment = get_saved_shipment()
 if shipment is None:
     st.write("Save a shipment before comparing quotes.")
-    st.page_link("app_pages/shipment_input.py", label="Open Shipment Input")
+    st.page_link("app_pages/shipment_input.py", label="Open Shipment Planner")
     st.stop()
 
 if st.button("Predict this shipment (synthetic)"):
@@ -80,89 +81,125 @@ def remove_quote(index):
     reset_editor()
 
 
-st.subheader("Add a user-supplied quote")
-st.caption("Enter only shipping details. Remove street addresses, account numbers and tracking numbers before pasting.")
-if st.session_state.pop("quote_saved", False):
-    # Streamlit only allows writing widget values before rendering or in callbacks.
-    reset_editor()
-    st.success("User-entered quote saved.")
-quotes = get_saved_quotes()
-edit_index = st.session_state.get("quote_edit_index")
-if len(quotes) < 30 or edit_index is not None:
-    st.button("Start new quote", on_click=reset_editor)
-    with st.expander("Paste one quote from an official calculator"):
-        st.text_area("Quote text", key="quote_paste", max_chars=6000,
-                     help="Supported text includes labeled totals, dates, transit windows and pricing conditions.")
-        st.button("Extract quote details", on_click=parse_paste)
-    for issue in st.session_state.get("quote_parse_issues", []):
-        st.info(issue)
-    if edit_index is not None:
-        st.caption(f"Editing saved quote {edit_index + 1}.")
+result = st.session_state.get("education_result")
+if result and result["shipment"] == shipment:
+    options = result["options"]
+    quotes = get_saved_quotes()
+    st.warning(SYNTHETIC_NOTICE)
+    descriptions = {
+        "Cheapest": "Use comparable prices you entered.",
+        "Fastest": "Compare clear-weather model durations.",
+        "Balanced": "Weigh modeled duration and deadline risk, with comparable prices where available.",
+    }
+    ranked = {}
+    for column, (preference, description) in zip(st.columns(3), descriptions.items()):
+        ranked[preference], reason = rank_options(options, quotes, shipment | {"priority": preference}, None)
+        winner = next(iter(ranked[preference]), None)
+        with column.container(border=True):
+            st.markdown(f"**{preference}**")
+            st.write(service_name(*option_key(winner)) if winner else "Comparable prices needed")
+            st.caption(description)
+            st.caption(reason)
+    matches = price_matches(options, quotes, shipment)
+    ranks = {option_key(item): rank for rank, item in enumerate(ranked[shipment["priority"]], 1)}
+    st.caption(f"Saved preference · {shipment['priority']}")
+    st.table([
+        {
+            "Rank": str(ranks[option_key(option)]) if option_key(option) in ranks else "—",
+            "Modeled service": service_name(*option_key(option)),
+            "Clear-weather duration (days)": round(option["normal"]["days"], 1),
+            "Synthetic deadline-miss risk": f"{option['normal']['delay_risk']:.1%}",
+            "Comparable price (user-entered)": (
+                f"${matches[option_key(option)][1]:.2f}" if option_key(option) in matches else "Unknown"
+            ),
+        } for option in sorted(options, key=lambda item: ranks.get(option_key(item), len(options) + 1))
+    ])
+else:
+    st.caption("Analyze the shipment to see modeled recommendations. Manual comparison is available below.")
 
-    previous_carrier = st.session_state.get("quote_carrier")
-    carrier = st.selectbox("Carrier and quote source", list(CARRIER_TOOLS), index=None,
-                           key="quote_carrier", on_change=change_carrier, args=(previous_carrier,))
-    estimate_type = st.selectbox("Delivery estimate type", ESTIMATE_TYPES, key="quote_estimate_type")
-    for key, default in (("quote_ship", shipment["shipping_date"]), ("quote_obtained", date.today())):
-        if key not in st.session_state:
-            st.session_state[key] = default
-    with st.form("carrier_quote"):
-        service = st.text_input("Shipping service", max_chars=80, key="quote_service")
-        total = st.text_input("Quoted total (USD)", placeholder="Leave blank if unavailable", max_chars=20, key="quote_total")
-        complete = st.checkbox("Total includes all required fees and surcharges", key="quote_complete")
-        ship = st.date_input("Quote shipping date", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_ship")
-        obtained = st.date_input("Quote obtained on", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_obtained")
-        package_confirmed = st.checkbox("Quote covers the saved ZIPs, package and shipping mode", key="quote_package_confirmed")
-        guarantee = st.selectbox("Delivery guarantee stated by source", GUARANTEES, key="quote_guarantee")
-        qualifications = st.text_area("Guarantee conditions or exclusions (if stated)", max_chars=300, key="quote_qualifications")
-        labels = {
-            "pricing_tier": "Pricing tier", "tender": "Pickup or drop-off",
-            "destination_type": "Destination type", "discounts": "Discounts",
-            "surcharges": "Surcharges", "cutoff": "Tender cutoff basis",
-            "calendar": "Documented business-day calendar",
-        }
-        applicable = list(labels)[:5]
-        if estimate_type != ESTIMATE_TYPES[0]:
-            applicable.append("cutoff")
-        if estimate_type == ESTIMATE_TYPES[3]:
-            applicable.append("calendar")
-        conditions = {
-            field: st.selectbox(labels[field], CONDITIONS[field], key=f"quote_{field}")
-            for field in applicable
-        }
-        pricing_eligible = st.checkbox(
-            "I qualify for this account or commercial rate (if selected)", key="quote_pricing_eligible",
-            help="Confirm the rate is available for this shipment under your own account or commercial terms.",
-        )
-        delivery = lower = upper = None
-        if estimate_type == ESTIMATE_TYPES[1]:
-            delivery = st.date_input("Estimated delivery date", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_delivery")
-        elif estimate_type in ESTIMATE_TYPES[2:]:
-            lower = st.number_input("Earliest transit days", min_value=0, max_value=365, value=None, key="quote_lower")
-            upper = st.number_input("Latest transit days", min_value=0, max_value=365, value=None, key="quote_upper")
-        added = st.form_submit_button("Save quote", type="primary")
+with st.expander("Add an Actual Carrier Quote"):
+    st.caption("Enter only shipping details. Remove street addresses, account numbers and tracking numbers before pasting.")
+    if st.session_state.pop("quote_saved", False):
+        # Streamlit only allows writing widget values before rendering or in callbacks.
+        reset_editor()
+        st.success("User-entered quote saved.")
+    quotes = get_saved_quotes()
+    edit_index = st.session_state.get("quote_edit_index")
+    if len(quotes) < 30 or edit_index is not None:
+        st.button("Start new quote", on_click=reset_editor)
+        with st.expander("Paste one quote from an official calculator"):
+            st.text_area("Quote text", key="quote_paste", max_chars=6000,
+                         help="Supported text includes labeled totals, dates, transit windows and pricing conditions.")
+            st.button("Extract quote details", on_click=parse_paste)
+        for issue in st.session_state.get("quote_parse_issues", []):
+            st.info(issue)
+        if edit_index is not None:
+            st.caption(f"Editing saved quote {edit_index + 1}.")
 
-    if added:
-        try:
-            quote = create_quote(
-                carrier=carrier, service=service, total_text=total, complete_total=complete,
-                shipping_date=ship, obtained=obtained, guarantee=guarantee,
-                shipment=shipment, package_confirmed=package_confirmed,
-                pricing_eligibility_confirmed=pricing_eligible,
-                qualifications=qualifications, estimate_type=estimate_type,
-                delivery_date=delivery, lower=lower, upper=upper, **conditions,
+        previous_carrier = st.session_state.get("quote_carrier")
+        carrier = st.selectbox("Carrier and quote source", list(CARRIER_TOOLS), index=None,
+                               key="quote_carrier", on_change=change_carrier, args=(previous_carrier,))
+        estimate_type = st.selectbox("Delivery estimate type", ESTIMATE_TYPES, key="quote_estimate_type")
+        for key, default in (("quote_ship", shipment["shipping_date"]), ("quote_obtained", date.today())):
+            if key not in st.session_state:
+                st.session_state[key] = default
+        with st.form("carrier_quote"):
+            service = st.text_input("Shipping service", max_chars=80, key="quote_service")
+            total = st.text_input("Quoted total (USD)", placeholder="Leave blank if unavailable", max_chars=20, key="quote_total")
+            complete = st.checkbox("Total includes all required fees and surcharges", key="quote_complete")
+            ship = st.date_input("Quote shipping date", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_ship")
+            obtained = st.date_input("Quote obtained on", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_obtained")
+            package_confirmed = st.checkbox("Quote covers the saved ZIPs, package and shipping mode", key="quote_package_confirmed")
+            guarantee = st.selectbox("Delivery guarantee stated by source", GUARANTEES, key="quote_guarantee")
+            qualifications = st.text_area("Guarantee conditions or exclusions (if stated)", max_chars=300, key="quote_qualifications")
+            labels = {
+                "pricing_tier": "Pricing tier", "tender": "Pickup or drop-off",
+                "destination_type": "Destination type", "discounts": "Discounts",
+                "surcharges": "Surcharges", "cutoff": "Tender cutoff basis",
+                "calendar": "Documented business-day calendar",
+            }
+            applicable = list(labels)[:5]
+            if estimate_type != ESTIMATE_TYPES[0]:
+                applicable.append("cutoff")
+            if estimate_type == ESTIMATE_TYPES[3]:
+                applicable.append("calendar")
+            conditions = {
+                field: st.selectbox(labels[field], CONDITIONS[field], key=f"quote_{field}")
+                for field in applicable
+            }
+            pricing_eligible = st.checkbox(
+                "I qualify for this account or commercial rate (if selected)", key="quote_pricing_eligible",
+                help="Confirm the rate is available for this shipment under your own account or commercial terms.",
             )
-        except ValueError as error:
-            st.error(str(error))
-        else:
-            quotes = list(quotes)
-            if edit_index is None:
-                quotes.append(quote)
+            delivery = lower = upper = None
+            if estimate_type == ESTIMATE_TYPES[1]:
+                delivery = st.date_input("Estimated delivery date", value=None, min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), key="quote_delivery")
+            elif estimate_type in ESTIMATE_TYPES[2:]:
+                lower = st.number_input("Earliest transit days", min_value=0, max_value=365, value=None, key="quote_lower")
+                upper = st.number_input("Latest transit days", min_value=0, max_value=365, value=None, key="quote_upper")
+            added = st.form_submit_button("Save quote", type="primary")
+
+        if added:
+            try:
+                quote = create_quote(
+                    carrier=carrier, service=service, total_text=total, complete_total=complete,
+                    shipping_date=ship, obtained=obtained, guarantee=guarantee,
+                    shipment=shipment, package_confirmed=package_confirmed,
+                    pricing_eligibility_confirmed=pricing_eligible,
+                    qualifications=qualifications, estimate_type=estimate_type,
+                    delivery_date=delivery, lower=lower, upper=upper, **conditions,
+                )
+            except ValueError as error:
+                st.error(str(error))
             else:
-                quotes[edit_index] = quote
-            save_quotes(quotes)
-            st.session_state["quote_saved"] = True
-            st.rerun()
+                quotes = list(quotes)
+                if edit_index is None:
+                    quotes.append(quote)
+                else:
+                    quotes[edit_index] = quote
+                save_quotes(quotes)
+                st.session_state["quote_saved"] = True
+                st.rerun()
 
 st.subheader("Saved user-entered quotes")
 priority = shipment["priority"]

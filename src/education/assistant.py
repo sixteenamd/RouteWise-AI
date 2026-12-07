@@ -1,12 +1,17 @@
 """Read-only, allowlisted conversational tools for the educational assistant."""
 
 import re
+from collections import Counter
 
 from src.education.advisories import USPS_SOURCE, active_items, fresh
+from src.education.analytics import shipment_facts
 from src.education.history import search, similar
 from src.education.prediction import recommendation, service_name
 
-INTENTS = ("weather", "usps", "snow", "prediction", "recommendation", "similar", "cost", "history", "general")
+INTENTS = (
+    "weather", "usps", "snow", "prediction", "recommendation", "similar", "cost", "history",
+    "actual_transit", "most_used", "spending", "tracking", "lowest_risk", "general",
+)
 STATE_NAMES = dict(zip(
     ("AZ", "CA", "CO", "FL", "GA", "IL", "MA", "NC", "NY", "OH", "TX", "WA"),
     ("arizona", "california", "colorado", "florida", "georgia", "illinois", "massachusetts",
@@ -22,6 +27,16 @@ def offline_intent(text, prior=None):
         return "snow"
     if any(word in question for word in ("alert", "weather", "storm", "disruption", "closure")):
         return "weather"
+    if "lowest" in question and any(word in question for word in ("risk", "delay", "late")):
+        return "lowest_risk"
+    if any(word in question for word in ("tracking", "parcel status", "latest scan")):
+        return "tracking"
+    if "actual transit" in question or "actually take" in question or "actually took" in question:
+        return "actual_transit"
+    if "most often" in question or "most used" in question:
+        return "most_used"
+    if "spent on" in question or "total spend" in question:
+        return "spending"
     if any(word in question for word in ("probability", "modeled", "predict", "late", "deadline")):
         return "prediction"
     if "recommend" in question or "best carrier" in question:
@@ -35,7 +50,7 @@ def offline_intent(text, prior=None):
     return prior if prior in INTENTS and len(question.split()) <= 3 else "general"
 
 
-def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict):
+def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict, tracking=()):
     if intent == "usps":
         note = f" Your unverified advisory note says: {usps_note}" if usps_note else ""
         return f"USPS advisories have to be checked on the official page: {USPS_SOURCE}.{note}"
@@ -49,7 +64,30 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
             messages.append(f"{snapshot['state']} · checked {snapshot['retrieved']} · "
                             + ("; ".join(events[:2]) if events else "no alerts returned"))
         return "Official NWS state-level context. It cannot establish a parcel delay. " + " | ".join(messages)
-    if intent in ("prediction", "recommendation", "snow"):
+    if intent == "tracking":
+        if not tracking:
+            return "No tracking records are saved in your private history."
+        latest = tracking[0]
+        if not latest["events"]:
+            return f"{latest['carrier']} tracking ending {latest['number'][-4:]} has no recorded events."
+        event = latest["events"][0]
+        return (f"{event['source']} event for {latest['carrier']} tracking ending {latest['number'][-4:]}. "
+                f"{event['status']} at {event['timestamp']}.")
+    if intent == "actual_transit":
+        if not records:
+            return "No shipment is saved in your history."
+        facts = shipment_facts(records[0], tracking)
+        if facts["actual_days"] is None:
+            return "Your latest saved shipment has no usable acceptance and delivery timestamp pair."
+        return f"Your latest saved shipment took {facts['actual_days']:.1f} days from recorded acceptance to delivery."
+    if intent == "most_used":
+        counts = Counter(row["carrier"] for row in records)
+        if not counts:
+            return "No shipment is saved in your history."
+        high = max(counts.values())
+        leaders = ", ".join(carrier for carrier, count in counts.items() if count == high)
+        return f"Most-used carrier in your saved records: {leaders}, with {high} shipment(s) each."
+    if intent in ("prediction", "recommendation", "snow", "lowest_risk"):
         if not result:
             return None if intent == "recommendation" else "Run Predict delivery to ask about this shipment."
         options = result["options"]
@@ -57,7 +95,16 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
             winner, explanation = recommendation(options, quotes, shipment, result["speed"])
             label = f"{service_name(winner['carrier'], winner['service'])}. " if winner else ""
             return f"Educational comparison. {label}{explanation}"
-        if intent == "snow":
+        if intent == "lowest_risk":
+            best = min(options, key=lambda item: item["scenario"]["delay_risk"])
+            return (
+                f"{service_name(best['carrier'], best['service'])} has the lowest synthetic "
+                f"deadline-miss risk at {best['scenario']['delay_risk']:.1%}. "
+                "Each service uses its own simulated deadline."
+            )
+        if intent == "snow" and all("Snowstorm" in option.get("scenarios", {}) for option in options):
+            options = [option | {"scenario": option["scenarios"]["Snowstorm"]} for option in options]
+        elif intent == "snow":
             try:
                 options = predict(result, "Snowstorm")
             except (OSError, ValueError):
@@ -70,7 +117,7 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
             f"Clear weather gives {normal['days']:.1f} days and {normal['delay_risk']:.1%} risk. "
             f"The modeled deadline is {selected['deadline']} on your entered calendar."
         )
-    if intent in ("cost", "history", "similar"):
+    if intent in ("cost", "history", "similar", "spending"):
         question = question.casefold()
         postal = re.search(r"\b\d{5}\b", question)
         state = next((code for code, name in STATE_NAMES.items() if re.search(rf"\b{name}\b", question)), None)
@@ -81,6 +128,12 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
             matches = [row for row in matches if row["destination_state"] == state]
         if postal:
             matches = search(matches, postal[0])
+        if intent == "spending":
+            paid = [row["price"] for row in matches if row["price_basis"] == "User-recorded payment"
+                    and row["price"] is not None]
+            if not paid:
+                return "No actual payments are recorded for that request."
+            return f"Your recorded payments total ${sum(paid):,.2f} across {len(paid)} saved shipments."
         if intent == "similar":
             if not shipment:
                 return "Enter a shipment first so I can compare package dimensions and weight."

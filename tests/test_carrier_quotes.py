@@ -116,9 +116,9 @@ def test_streamlit_saves_quotes_and_reuses_them_in_offline_guidance():
     app.selectbox[0].set_value("Cheapest")
     app.button[0].click().run()
     assert not app.exception
-    assert "Origin ZIP: 66083" in app.code[0].value
-    assert any("No quotes saved" in item.value for item in app.markdown)
     app.switch_page("app_pages/carrier_rates.py").run()
+    assert "Origin ZIP: 90210" in app.code[0].value
+    assert any("No quotes saved" in item.value for item in app.markdown)
 
     for carrier, amount in (("USPS", "12.50"), ("UPS", "8.75")):
         app.selectbox(key="quote_carrier").set_value(carrier).run()
@@ -150,6 +150,7 @@ def test_streamlit_saves_quotes_and_reuses_them_in_offline_guidance():
     app.selectbox[0].set_value("Balanced")
     app.button[0].click().run()
     assert len(app.session_state["carrier_quotes"]) == 2
+    app.switch_page("app_pages/carrier_rates.py").run()
     assert app.dataframe[0].value["Rank"].tolist() == ["—", "—"]
 
     app.switch_page("app_pages/shipment_input.py").run()
@@ -181,7 +182,7 @@ def assert_clean_quote(app, carrier):
 def test_saving_usps_quote_clears_fields_and_prevents_stale_ups_quote():
     app = AppTest.from_file(APP).run()
     app.selectbox[0].set_value("Fastest")
-    press(app, "Compare Shipping Options")
+    press(app, "Analyze My Shipment")
     shipment = app.session_state["shipment"].copy()
     app.switch_page("app_pages/carrier_rates.py").run()
     app.selectbox(key="quote_carrier").set_value("USPS").run()
@@ -228,7 +229,7 @@ def test_saving_usps_quote_clears_fields_and_prevents_stale_ups_quote():
 
 def test_editing_retains_saved_values_and_carrier_change_clears_the_draft():
     app = AppTest.from_file(APP).run()
-    press(app, "Compare Shipping Options")
+    press(app, "Analyze My Shipment")
     app.switch_page("app_pages/carrier_rates.py").run()
     app.selectbox(key="quote_carrier").set_value("USPS").run()
     app.text_input(key="quote_service").set_value("Priority Mail")

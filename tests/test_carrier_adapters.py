@@ -184,15 +184,16 @@ def test_all_pages_work_without_network_or_synthetic_offers(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
     app = AppTest.from_file(BASE.parent / "app.py").run()
-    assert app.title[0].value == "Shipment Input"
+    assert app.title[0].value == "Shipment Planner"
     app.button[0].click().run()
     assert not app.exception
+    app.switch_page("app_pages/carrier_rates.py").run()
     assert not app.dataframe
     assert "No quotes saved" in " ".join(item.value for item in app.markdown)
     for page, title in (
-        ("carrier_rates", "Carrier Rate Comparison"), ("ml_predictions", "U.S. Delivery Prediction"),
-        ("recommendations", "AI Recommendations"), ("business_analytics", "Business Analytics"),
-        ("shipment_input", "Shipment Input"),
+        ("carrier_rates", "Carrier Comparison"), ("ml_predictions", "Delivery Dashboard"),
+        ("recommendations", "Ask RouteWise"), ("business_analytics", "My Shipments"),
+        ("shipment_input", "Shipment Planner"),
     ):
         app.switch_page(f"app_pages/{page}.py").run()
         assert not app.exception

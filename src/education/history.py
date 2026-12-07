@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from src.education.prediction import SOURCE
+from src.education.tracking import parse_time
 from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, WEATHER
 from src.validation import SHIPPING_MODES, SHIPPING_PRIORITIES, validate_shipment
 
@@ -54,6 +55,9 @@ def clean_record(row):
         actual = day(row["actual_delivery"]) if row.get("actual_delivery") else None
         if actual and actual < normalized["shipping_date"]:
             raise ValueError
+        promise = parse_time(row["commitment_at"]) if row.get("commitment_at") else None
+        if promise and promise.date() < date.fromisoformat(normalized["shipping_date"]):
+            raise ValueError
         basis = row.get("price_basis", "User-entered quote")
         if basis not in ("User-entered quote", "User-recorded payment"):
             raise ValueError
@@ -65,6 +69,7 @@ def clean_record(row):
             "delay_risk": number(row["delay_risk"], 0, 1),
             "price": number(row["price"], 0, 100_000) if row.get("price") is not None else None,
             "price_basis": basis, "actual_delivery": actual, "model": model, "source": SOURCE,
+            "commitment_at": promise.isoformat() if promise else None,
         }
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         raise ValueError("Invalid shipment history record.") from None

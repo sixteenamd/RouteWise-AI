@@ -71,38 +71,76 @@ def price_matches(options, quotes, shipment):
         ) == service_key
         ]
         if peers and len({(row.group, row.quote.total) for row in peers}) == 1:
-            matched[option["carrier"]] = (peers[0].group, float(peers[0].quote.total))
+            matched[option_key(option)] = (peers[0].group, float(peers[0].quote.total))
     return matched
 
 
-def recommendation(options, quotes, shipment, speed):
+def rank_options(options, quotes, shipment, speed):
     prices = price_matches(options, quotes, shipment)
     complete = len(prices) == len(options) and len({group for group, _ in prices.values()}) == 1
     priority = shipment["priority"]
     eligible = [item for item in options if speed is None or item["scenario"]["interval"][1] <= speed]
     if not eligible:
-        return None, "None of the simulated intervals fits the desired speed. Try a wider delivery window."
+        return [], "None of the simulated intervals fits the desired speed. Try a wider delivery window."
     if priority == "Cheapest" and complete:
-        winner = min(eligible, key=lambda item: (prices[item["carrier"]][1], item["scenario"]["days"]))
-        return winner, "Lowest comparable user-entered price among options within the modeled speed preference."
+        ranked = sorted(eligible, key=lambda item: (prices[option_key(item)][1], item["scenario"]["days"]))
+        return ranked, "Lowest comparable user-entered price among options within the modeled speed preference."
     if priority == "Cheapest":
-        known = [item for item in eligible if item["carrier"] in prices]
-        if len(known) >= 2 and len({prices[item["carrier"]][0] for item in known}) == 1:
-            winner = min(known, key=lambda item: prices[item["carrier"]][1])
-            return winner, "Lowest within the comparable user-entered quotes. Other services lack a comparable price."
-        return None, "A fair cheapest ranking needs at least two comparable user-entered prices."
+        known = [item for item in eligible if option_key(item) in prices]
+        if len(known) >= 2 and len({prices[option_key(item)][0] for item in known}) == 1:
+            ranked = sorted(known, key=lambda item: prices[option_key(item)][1])
+            return ranked, "Lowest within the comparable user-entered quotes. Other services lack a comparable price."
+        return [], "A fair cheapest ranking needs at least two comparable user-entered prices."
     if priority == "Fastest":
-        winner = min(eligible, key=lambda item: (item["scenario"]["days"], item["scenario"]["delay_risk"]))
-        return winner, "Shortest modeled duration among options within the speed preference."
+        ranked = sorted(eligible, key=lambda item: (item["scenario"]["days"], item["scenario"]["delay_risk"]))
+        return ranked, "Shortest modeled duration among options within the speed preference."
     max_days = max(item["scenario"]["days"] for item in eligible) or 1
     max_price = max((amount for _, amount in prices.values()), default=1) or 1
 
     def score(item):
         case = item["scenario"]
         speed_risk = (case["days"] / max_days + case["delay_risk"]) / 2
-        return (speed_risk + prices[item["carrier"]][1] / max_price) / 2 if complete else speed_risk
+        return (speed_risk + prices[option_key(item)][1] / max_price) / 2 if complete else speed_risk
 
-    winner = min(eligible, key=score)
     reason = "Balances modeled duration and deadline risk"
     reason += " with comparable user-entered prices." if complete else ". Comparable prices are incomplete."
-    return winner, reason
+    return sorted(eligible, key=score), reason
+
+
+def recommendation(options, quotes, shipment, speed):
+    ranked, reason = rank_options(options, quotes, shipment, speed)
+    return next(iter(ranked), None), reason
+
+
+DASHBOARD_WEATHER = ("Clear", "Heavy rain", "Snowstorm", "Strong winds", "Severe regional disruption")
+
+
+def evaluate_shipment(models, shipment, origin, destination):
+    """Evaluate each supported service under all displayed scenarios in one bundle pass."""
+    errors = validate_shipment(shipment)
+    if errors:
+        raise ValueError(errors[0])
+    if origin not in LOCATIONS or destination not in LOCATIONS:
+        raise ValueError("The synthetic model does not cover one or both states. Manual quote comparison is still available.")
+    shipping_day = shipment["shipping_date"]
+    dimensions = tuple(shipment[field] for field in ("length", "width", "height"))
+    options = []
+    for carrier, service in SERVICE_DAYS:
+        historical_day = proxy_date(shipping_day, carrier)
+        deadline, cases = predict_scenario(
+            models, carrier, service, origin, destination, historical_day,
+            shipment["weight"] * 16, dimensions, DASHBOARD_WEATHER,
+        )
+        normal = cases[0]
+        low, high = normal["interval"]
+        options.append({
+            "carrier": carrier, "service": service, "proxy_date": historical_day.isoformat(),
+            "deadline": (shipping_day + (deadline.date() - historical_day)).isoformat(),
+            "window": [(shipping_day + timedelta(days=days)).isoformat() for days in (floor(low), ceil(high))],
+            "normal": normal, "scenario": normal, "scenarios": {case["weather"]: case for case in cases},
+        })
+    return options
+
+
+def option_key(option):
+    return option["carrier"], option["service"]

@@ -11,12 +11,13 @@ from src.education.advisories import fresh
 from src.education.assistant import answer as tool_answer, offline_intent
 from src.education.openai_intent import classify
 from src.education.prediction import model_comparison
+from src.education.tracking import tracking_records
 from src.us_simulation.lab import load_simulation
 
 from src.offline_shipping_guidance import guide
 from src.state import get_saved_quotes, get_saved_shipment
 
-st.title("AI Recommendations")
+st.title("Ask RouteWise")
 
 def setting(key):
     if key in os.environ:
@@ -43,6 +44,9 @@ else:
     use_ai = False
 shipment = get_saved_shipment()
 quotes = get_saved_quotes()
+if shipment:
+    st.caption(f"Current shipment · {shipment['origin_zip']} → {shipment['destination_zip']}"
+               f" · {shipment['weight']:g} lb · {shipment['priority']}")
 guaranteed = st.session_state.get("guaranteed_only", False)
 store = viewer_history()
 result = st.session_state.get("education_result")
@@ -90,17 +94,19 @@ if question and question.strip():
             except (ValueError, OSError, KeyError, skops.io.exceptions.UntrustedTypesFoundException):
                 raise ValueError("Prediction unavailable.") from None
 
-        records = []
-        if topic in ("similar", "history", "cost"):
+        records, tracking = [], []
+        if topic in ("similar", "history", "cost", "actual_transit", "most_used", "spending", "tracking"):
             try:
                 records = store.records()
+                if topic in ("tracking", "actual_transit"):
+                    tracking = tracking_records(store)
             except (OSError, sqlite3.Error):
                 response = "Your shipment history is unavailable."
         if response is None:
             response = tool_answer(
                 topic, question, records=records, shipment=shipment, result=result,
                 quotes=quotes, alerts=alerts, usps_note=st.session_state.get("education_usps_note", ""),
-                predict=reevaluate,
+                predict=reevaluate, tracking=tracking,
             )
     if response is None:
         topic, response = guide(question, prior, shipment, quotes, guaranteed)
