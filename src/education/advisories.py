@@ -7,6 +7,7 @@ from urllib.request import Request, urlopen
 from src.us_simulation.simulator import LOCATIONS
 
 USPS_SOURCE = "https://about.usps.com/newsroom/service-alerts/"
+USPS_INDUSTRY_NOTICES = "https://postalpro.usps.com/node/6448"
 NWS_SOURCE = "https://www.weather.gov/alerts"
 
 

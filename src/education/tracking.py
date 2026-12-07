@@ -8,7 +8,7 @@ from typing import Protocol
 from uuid import uuid4
 
 TRACKING_LINKS = {
-    "USPS": "https://tools.usps.com/go/TrackConfirmAction_input",
+    "USPS": "https://tools.usps.com/tracking/",
     "UPS": "https://www.ups.com/track",
     "FEDEX": "https://www.fedex.com/en-us/tracking.html",
 }
@@ -124,11 +124,13 @@ def add_tracking(store, number, carrier, shipment_id=None):
     if shipment_id and not any(row["id"] == shipment_id for row in store.records()):
         raise ValueError("That shipment is unavailable.")
     setup_tracking(store)
+    identifier = str(uuid4())
     try:
         store.query("INSERT INTO parcel_tracking VALUES (?, ?, ?, ?, ?)",
-                    (store.owner, str(uuid4()), number, carrier, shipment_id))
+                    (store.owner, identifier, number, carrier, shipment_id))
     except sqlite3.IntegrityError:
         raise ValueError("This tracking identifier is already saved.") from None
+    return identifier
 
 
 def append_events(store, identifier, events):

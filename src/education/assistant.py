@@ -17,11 +17,18 @@ STATE_NAMES = dict(zip(
     ("arizona", "california", "colorado", "florida", "georgia", "illinois", "massachusetts",
      "north carolina", "new york", "ohio", "texas", "washington"),
 ))
+USPS_UNCHECKED = "Current USPS service status has not been checked."
+POSTAL_CARRIER = re.compile(r"\b(?:usps|postal service)\b")
+SERVICE_PROBLEM = re.compile(
+    r"\b(?:alerts?|advisor(?:y|ies)|delay(?:s|ed|ing)?|late|disruptions?|outages?|problems?|closures?)\b"
+)
 
 
 def offline_intent(text, prior=None):
     question = text.casefold()
-    if "usps" in question and any(word in question for word in ("alert", "disruption", "outage", "service")):
+    if POSTAL_CARRIER.search(question) and SERVICE_PROBLEM.search(question) and not re.search(
+        r"\b(?:modeled|simulated|synthetic|scenario)\b", question
+    ):
         return "usps"
     if "snow" in question and any(word in question for word in ("change", "prediction", "what if", "impact")):
         return "snow"
@@ -52,8 +59,8 @@ def offline_intent(text, prior=None):
 
 def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict, tracking=()):
     if intent == "usps":
-        note = f" Your unverified advisory note says: {usps_note}" if usps_note else ""
-        return f"USPS advisories have to be checked on the official page: {USPS_SOURCE}.{note}"
+        note = f"\nYour saved advisory note is unverified. {usps_note}" if usps_note else ""
+        return f"{USPS_UNCHECKED}\n{USPS_SOURCE}{note}"
     if intent == "weather":
         active = [snapshot for snapshot in alerts.values() if fresh(snapshot)]
         if not active:

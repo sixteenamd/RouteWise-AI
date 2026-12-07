@@ -7,8 +7,8 @@ from streamlit.errors import StreamlitSecretNotFoundError
 
 from app_pages.education_advisories import current_alerts
 from app_pages.education_history import viewer_history
-from src.education.advisories import fresh
-from src.education.assistant import answer as tool_answer, offline_intent
+from src.education.advisories import USPS_INDUSTRY_NOTICES, USPS_SOURCE, fresh
+from src.education.assistant import USPS_UNCHECKED, answer as tool_answer, offline_intent
 from src.education.openai_intent import classify
 from src.education.prediction import model_comparison
 from src.education.tracking import tracking_records
@@ -18,6 +18,19 @@ from src.offline_shipping_guidance import guide
 from src.state import get_saved_quotes, get_saved_shipment
 
 st.title("Ask RouteWise")
+
+def render_message(role, message):
+    with st.chat_message(role):
+        status, link, note = message.partition(USPS_SOURCE)
+        if role == "assistant" and link and status == f"{USPS_UNCHECKED}\n":
+            st.text(USPS_UNCHECKED)
+            st.markdown(f"[Official USPS service alerts]({USPS_SOURCE}) · "
+                        f"[USPS PostalPro notices]({USPS_INDUSTRY_NOTICES})")
+            if note.strip():
+                st.text(note.strip())
+        else:
+            st.text(message)
+
 
 def setting(key):
     if key in os.environ:
@@ -62,8 +75,7 @@ if st.button("Clear conversation"):
     st.session_state["guidance_topic"] = None
 
 for role, message in st.session_state["guidance_messages"]:
-    with st.chat_message(role):
-        st.text(message)
+    render_message(role, message)
 
 question = st.chat_input("Ask about shipping or U.S. research", max_chars=500)
 if question and question.strip():
@@ -114,7 +126,5 @@ if question and question.strip():
     st.session_state["guidance_messages"] = (
         st.session_state["guidance_messages"] + [("user", question), ("assistant", response)]
     )[-8:]
-    with st.chat_message("user"):
-        st.text(question)
-    with st.chat_message("assistant"):
-        st.text(response)
+    render_message("user", question)
+    render_message("assistant", response)

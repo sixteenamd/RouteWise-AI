@@ -1,11 +1,52 @@
 import sqlite3
 
 import streamlit as st
+from streamlit.components.v1 import html
 
 from src.education.tracking import (
     ManualTracking, STATUSES, TRACKING_LINKS, add_tracking, append_events, detect_carrier,
-    import_events, manual_event, tracking_records,
+    import_events, manual_event, normalize_number, tracking_records,
 )
+
+
+def copy_tracking_number(number):
+    # Only validated ASCII letters and digits enter the local iframe. It has no external resources.
+    number = normalize_number(number)
+    html(f"""
+    <style>
+      body {{ margin: 0; font: 16px system-ui, sans-serif; color: #E8F0FA; }}
+      button {{ padding: .45rem .7rem; font: inherit; color: inherit; background: #142339;
+                border: 1px solid #50617B; border-radius: .5rem; cursor: pointer; }}
+      button:focus-visible {{ outline: 2px solid #33CBC1; }}
+      input {{ box-sizing: border-box; width: 100%; margin-top: .2rem; }}
+      [role="status"] {{ display: block; font-size: .8rem; margin-top: .2rem; }}
+    </style>
+    <button type="button" id="copy">Copy Tracking Number</button>
+    <span role="status"></span>
+    <input value="{number}" aria-label="Saved tracking number to copy" readonly hidden>
+    <script>
+      const button = document.getElementById("copy");
+      const number = document.querySelector("input");
+      const status = document.querySelector('[role="status"]');
+      button.addEventListener("click", async () => {{
+        try {{
+          await navigator.clipboard.writeText(number.value);
+          number.hidden = true;
+          status.textContent = "Copied.";
+        }} catch {{
+          number.hidden = false;
+          number.select();
+          if (document.execCommand("copy")) {{
+            number.hidden = true;
+            button.focus();
+            status.textContent = "Copied.";
+          }} else {{
+            status.textContent = "Copy the selected number.";
+          }}
+        }}
+      }});
+    </script>
+    """, height=86)
 
 
 def render_tracking(store, shipments):
@@ -23,19 +64,26 @@ def render_tracking(store, shipments):
                                    format_func=lambda key: labels.get(key, "Standalone tracking"))
         if st.button("Save tracking number"):
             try:
-                add_tracking(store, number, carrier, shipment_id)
-                st.success("Tracking number saved privately.")
+                st.session_state["active_tracking_id"] = add_tracking(store, number, carrier, shipment_id)
+                st.success(f"Tracking number ending {normalize_number(number)[-4:]} saved privately.")
             except (ValueError, OSError, sqlite3.Error):
                 st.error("Check the tracking number, chosen carrier and shipment. The number may already be saved.")
-    rows = tracking_records(store)
+    rows = {row["id"]: row for row in tracking_records(store)}
     if not rows:
         st.info("No saved tracking numbers.")
         return
-    record = st.selectbox("Saved tracking number", rows,
-                          format_func=lambda item: f"{item['carrier']} · ending {item['number'][-4:]}")
+    if st.session_state.get("active_tracking_id") not in rows:
+        st.session_state["active_tracking_id"] = next(iter(rows))
+    active = st.selectbox("Saved tracking number", list(rows), key="active_tracking_id",
+                          format_func=lambda key: f"{rows[key]['carrier']} · ending {rows[key]['number'][-4:]}")
+    record = rows[active]
     provider = ManualTracking()
     verified = provider.events(record["carrier"], record["number"])
-    st.link_button("Open official carrier tracking", TRACKING_LINKS[record["carrier"]])
+    copy, carrier_page = st.columns(2)
+    with copy:
+        copy_tracking_number(record["number"])
+    carrier_page.link_button("Open official carrier tracking", TRACKING_LINKS[record["carrier"]])
+    st.caption("Copy the saved number, then paste it on the carrier’s site.")
     st.caption("Automatic carrier scans are unavailable. Enter events you recorded or saw at the carrier.")
     with st.expander("Show private identifier"):
         st.code(record["number"], language=None)

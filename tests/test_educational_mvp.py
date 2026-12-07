@@ -92,7 +92,7 @@ def test_similarity_uses_dimensions_and_weight_and_cost_answers_are_grounded():
     text = answer("cost", "What did I pay to ship to Colorado?", **context)
     assert "80202" in text and "$12.25" in text and "User-recorded payment" in text
     assert "No matching record" in answer("cost", "What did I pay to ship to New York?", **context)
-    assert "official page" in answer("usps", "Any USPS disruptions?", **context)
+    assert "Current USPS service status has not been checked." in answer("usps", "Any USPS disruptions?", **context)
 
 
 def test_nws_source_freshness_and_failure():
@@ -155,11 +155,12 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
     for question, expected in (
         ("What did I pay to ship to Colorado?", "$12.25"),
         ("How would a snowstorm change this prediction?", "Synthetic result"),
-        ("Is USPS experiencing service disruptions?", "official page"),
+        ("Is USPS experiencing service disruptions?", "Current USPS service status has not been checked."),
     ):
         app.chat_input[0].set_value(question).run()
         assert not app.exception, app.exception
         assert expected in app.session_state["guidance_messages"][-1][1]
+    assert any("https://about.usps.com/newsroom/service-alerts/" in item.value for item in app.markdown)
     app.switch_page("app_pages/business_analytics.py").run()
     assert not app.exception
     assert app.title[0].value == "My Shipments"

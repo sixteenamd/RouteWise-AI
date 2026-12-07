@@ -5,12 +5,14 @@ from unittest.mock import Mock
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from src.education.advisories import USPS_SOURCE
 from src.education.analytics import shipment_facts
 from src.education.assistant import answer, offline_intent
 from src.education.geography import reference, resolve_state, states_for
 from src.education.history import History
 from src.education.tracking import (
-    ManualTracking, add_tracking, append_events, detect_carrier, import_events, tracking_records, transit_events,
+    TRACKING_LINKS, ManualTracking, add_tracking, append_events, detect_carrier, import_events, tracking_records,
+    transit_events,
 )
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
@@ -116,6 +118,45 @@ def test_offline_tracking_and_actual_transit_tools_use_recorded_evidence():
     assert "Delivered" in report and "6784" in report
 
 
+@pytest.mark.parametrize("question", (
+    "Is USPS experiencing delayed shipping?",
+    "Are USPS packages running late?",
+    "Are there USPS delivery delays today?",
+    "Is the postal service experiencing problems?",
+    "Are there disruptions affecting USPS?",
+))
+def test_usps_delay_questions_use_advisories_without_inventing_live_status(question):
+    assert offline_intent(question) == "usps"
+    response = answer("usps", question, records=[], shipment=None, result=None, quotes=(), alerts={},
+                      usps_note="Delays reported by a viewer.", predict=Mock())
+    assert "Current USPS service status has not been checked." in response
+    assert USPS_SOURCE in response
+    assert "unverified" in response
+
+
+def test_usps_status_does_not_override_tracking_or_synthetic_questions():
+    assert offline_intent("What is my USPS tracking status?") == "tracking"
+    assert offline_intent("Which modeled USPS service has the lowest delay risk?") == "lowest_risk"
+
+
+@pytest.mark.parametrize(("carrier", "number"), (
+    ("USPS", "AA123456789US"),
+    ("UPS", "1Z999AA10123456784"),
+    ("FEDEX", "123456789012"),
+))
+def test_saved_tracking_number_has_local_copy_and_generic_carrier_link(carrier, number):
+    app = AppTest.from_file(APP).run().switch_page("app_pages/business_analytics.py").run()
+    next(item for item in app.text_input if item.label == "Tracking number").set_value(number).run()
+    next(item for item in app.selectbox if item.label == "Confirm carrier").set_value(carrier)
+    click(app, "Save tracking number")
+    link = next(item for item in app.get("link_button") if item.proto.label == "Open official carrier tracking")
+    assert link.proto.url == TRACKING_LINKS[carrier]
+    assert number not in link.proto.url
+    [clipboard] = app.get("iframe")
+    assert "Copy Tracking Number" in clipboard.proto.srcdoc
+    assert f'value="{number}"' in clipboard.proto.srcdoc
+
+
 def test_tracking_ui_saves_unverified_events_and_shows_official_link():
     app = AppTest.from_file(APP).run().switch_page("app_pages/business_analytics.py").run()
     next(item for item in app.text_input if item.label == "Tracking number").set_value("1Z999AA10123456784").run()
@@ -132,6 +173,13 @@ def test_tracking_ui_saves_unverified_events_and_shows_official_link():
     )
     click(app, "Import events")
     assert any("Out for delivery" in str(table.value) and "Delivered" in str(table.value) for table in app.table)
+
+    next(item for item in app.text_input if item.label == "Tracking number").set_value("AA123456789US").run()
+    next(item for item in app.selectbox if item.label == "Confirm carrier").set_value("USPS")
+    click(app, "Save tracking number")
+    [clipboard] = app.get("iframe")
+    assert 'value="AA123456789US"' in clipboard.proto.srcdoc
+    assert any(info.value.startswith("No events recorded") for info in app.info)
 
 
 def test_weather_failure_stays_separate_from_predictions(monkeypatch):
