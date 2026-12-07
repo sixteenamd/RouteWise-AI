@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from src.quote_parser import extract_quote
-from src.education.prediction import SYNTHETIC_NOTICE, option_key, price_matches, rank_options, service_name
+from src.education.prediction import SYNTHETIC_NOTICE, cheapest_details, option_key, price_matches, rank_options, service_name
 from src.education.pricing import price_label
 
 from src.carrier_quotes import CARRIER_TOOLS, CONDITIONS, ESTIMATE_TYPES, GUARANTEES, RESTRICTED_TIERS, compare_quotes, create_quote
@@ -106,9 +106,12 @@ if result and result["shipment"] == shipment:
         winner = next(iter(ranked[preference]), None)
         with column.container(border=True):
             st.markdown(f"**{preference}**")
-            st.write(service_name(*option_key(winner)) if winner else "Comparable prices needed")
+            st.write(service_name(*option_key(winner)) if winner else "No overall cheapest")
             st.caption(description)
             st.caption(reason)
+    if shipment["priority"] == "Cheapest":
+        for detail in cheapest_details(options, quotes, shipment):
+            st.text(detail)
     matches = price_matches(options, quotes, shipment)
     ranks = {option_key(item): rank for rank, item in enumerate(ranked[shipment["priority"]], 1)}
     st.caption(f"Saved preference · {shipment['priority']}")

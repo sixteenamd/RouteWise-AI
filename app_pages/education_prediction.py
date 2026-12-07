@@ -12,7 +12,7 @@ from app_pages.education_advisories import render_advisories, render_conditions
 from app_pages.education_history import viewer_history
 from src.education.geography import FIPS, resolve_state, states_for
 from src.education.prediction import (
-    DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, price_matches,
+    DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, cheapest_details, evaluate_shipment, option_key, price_matches,
     rank_options, service_name,
 )
 from src.education.pricing import price_label, retail_estimate
@@ -142,11 +142,19 @@ def show_result(result):
     quotes_by_service = price_matches(options, quotes, shipment)
     selected_quote = quotes_by_service.get(option_key(focus)) if winner else None
     selected_price = focus.get("retail") if winner else None
+    recommendation_label = "Recommended modeled service"
+    if priority == "Cheapest" and winner:
+        recommendation_label = "Comparable entered quotes" if selected_quote else "USPS retail comparison"
+    if not winner:
+        price_metric = ("Price comparison", "See prices by source")
+    elif selected_quote:
+        price_metric = ("Entered quote total", f"${selected_quote[1]:.2f}")
+    else:
+        price_metric = ("Published retail estimate", price_label(selected_price))
     st.markdown(METRIC_STYLE, unsafe_allow_html=True)
     metrics = (
-        ("Recommended modeled service", service_name(*option_key(winner)) if winner else "Price needed"),
-        ("Entered comparable price", f"${selected_quote[1]:.2f}") if selected_quote
-        else ("Published retail estimate", price_label(selected_price)),
+        (recommendation_label, service_name(*option_key(winner)) if winner else "No overall cheapest"),
+        price_metric,
         ("Clear-weather duration", f"{baseline['days']:.1f} days"),
         ("Synthetic deadline-miss risk", f"{baseline['delay_risk']:.1%}"),
         ("Illustrative arrival window", arrival_label(focus["window"])),
@@ -156,6 +164,9 @@ def show_result(result):
         for column, (label, value) in zip(st.columns(3) + st.columns(3), metrics):
             column.metric(label, value, border=True)
     st.write(reason)
+    if priority == "Cheapest":
+        for detail in cheapest_details(options, quotes, shipment, result["speed"]):
+            st.text(detail)
     if not winner:
         st.caption(f"The clear-weather figures show {service_name(*option_key(focus))}, the shortest modeled service.")
     st.caption(f"Modeled deadline for the displayed service · {focus['deadline']}")
@@ -169,7 +180,7 @@ def show_result(result):
             "Clear (days)": round(option["normal"]["days"], 1),
             "Synthetic deadline risk": f"{option['normal']['delay_risk']:.1%}",
             "USPS retail estimate": price_label(option.get("retail")),
-            "Comparable entered price": f"${quotes_by_service[option_key(option)][1]:.2f}"
+            "Eligible entered quote": f"${quotes_by_service[option_key(option)][1]:.2f}"
             if option_key(option) in quotes_by_service else "Unknown",
         }
         for option in sorted(options, key=lambda option: ranks.get(option_key(option), len(options) + 1))

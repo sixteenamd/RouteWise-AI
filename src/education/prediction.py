@@ -1,10 +1,11 @@
 """Apply the bundled synthetic model to a user's hypothetical shipment."""
 
+from collections import defaultdict
 from datetime import date, timedelta
 from math import ceil, floor
 
 from src.carrier_quotes import compare_quotes
-from src.education.pricing import retail_estimate
+from src.education.pricing import price_label, retail_estimate
 from src.us_simulation.lab import predict_scenario
 from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, distance_miles, service_day
 from src.validation import validate_shipment
@@ -58,43 +59,105 @@ def service_name(carrier, service):
     return f"{'FedEx' if carrier == 'FEDEX' else carrier} {service.replace('_', ' ').title()}"
 
 
-def price_matches(options, quotes, shipment):
-    """Use prices only from an existing comparable quote group; avoid ambiguous totals."""
+def quote_service_key(quote):
+    carrier = quote.carrier.casefold()
+    service = "".join(ch for ch in quote.service.casefold() if ch.isalnum()).removeprefix(carrier)
+    return quote.carrier.upper(), service
+
+
+def modeled_service_key(option):
+    return option["carrier"], option["service"].replace("_", "").casefold()
+
+
+def entered_price_rows(quotes, shipment):
+    """An eligible quote has a group even when it is the group's only quote."""
+    return [row for row in compare_quotes(quotes, shipment | {"priority": "Cheapest"}) if row.group is not None]
+
+
+def match_prices(options, rows):
     matched = {}
-    prices = compare_quotes(quotes, shipment | {"priority": "Cheapest"})
     for option in options:
-        service_key = option["service"].replace("_", "").casefold()
-        peers = [
-            row for row in prices if row.rank is not None
-            and row.quote.carrier.upper() == option["carrier"]
-            and "".join(ch for ch in row.quote.service.casefold() if ch.isalnum()).removeprefix(
-            row.quote.carrier.casefold()
-        ) == service_key
-        ]
+        peers = [row for row in rows if quote_service_key(row.quote) == modeled_service_key(option)]
         if peers and len({(row.group, row.quote.total) for row in peers}) == 1:
             matched[option_key(option)] = (peers[0].group, float(peers[0].quote.total))
     return matched
 
 
-def rank_options(options, quotes, shipment, speed):
-    prices = price_matches(options, quotes, shipment)
-    complete = len(prices) == len(options) and len({group for group, _ in prices.values()}) == 1
-    priority = shipment["priority"]
+def price_matches(options, quotes, shipment):
+    """Map eligible entered totals to modeled services when the match is unambiguous."""
+    return match_prices(options, entered_price_rows(quotes, shipment))
+
+
+def price_options(options, quotes, shipment, speed):
     eligible = [item for item in options if speed is None or item["scenario"]["interval"][1] <= speed]
+    keys = {modeled_service_key(item) for item in eligible}
+    rows = [row for row in entered_price_rows(quotes, shipment)
+            if speed is None or quote_service_key(row.quote) in keys]
+    retail = sorted((item for item in eligible if item.get("retail")),
+                    key=lambda item: (item["retail"]["high_cents"], item["retail"]["low_cents"]))
+    return eligible, rows, retail
+
+
+def cheapest_details(options, quotes, shipment, speed=None):
+    """Describe each price source without comparing prices across sources or terms."""
+    eligible, rows, retail = price_options(options, quotes, shipment, speed)
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row.group].append(row.quote)
+
+    notes = []
+    for group, members in groups.items():
+        total = min(quote.total for quote in members)
+        services = ", ".join(dict.fromkeys(
+            quote.service if quote.service.casefold().startswith(quote.carrier.casefold() + " ")
+            else f"{quote.carrier} {quote.service}" for quote in members if quote.total == total
+        ))
+        label = "Lowest eligible entered quote" if len(members) > 1 else "Only eligible entered quote"
+        notes.append(f"{label} ({', '.join(group)}): {services} · ${total:.2f}.")
+
+    if retail:
+        ranges = "; ".join(f"{service_name(*option_key(item))} {price_label(item['retail'])}" for item in retail)
+        notes.append(f"Published USPS retail estimates: {ranges}.")
+        if len(retail) > 1:
+            notes.append(f"{service_name(*option_key(retail[0]))} has the lowest upper end within the USPS ranges.")
+
+    entered_keys = {quote_service_key(row.quote) for row in rows}
+    missing = [service_name(*option_key(item)) for item in eligible
+               if modeled_service_key(item) not in entered_keys and not item.get("retail")]
+    if missing:
+        notes.append("Price unavailable for " + ", ".join(missing) + ".")
+    return notes
+
+
+def rank_options(options, quotes, shipment, speed):
+    priority = shipment["priority"]
+    eligible, rows, retail = price_options(options, quotes, shipment, speed)
     if not eligible:
         return [], "None of the simulated intervals fits the desired speed. Try a wider delivery window."
-    if priority == "Cheapest" and complete:
-        ranked = sorted(eligible, key=lambda item: (prices[option_key(item)][1], item["scenario"]["days"]))
-        return ranked, "Lowest comparable user-entered price among options within the modeled speed preference."
+    prices = match_prices(eligible, rows)
+    groups = {row.group for row in rows}
+    complete = len(prices) == len(eligible) and len(groups) == 1
     if priority == "Cheapest":
         known = [item for item in eligible if option_key(item) in prices]
-        if len(known) >= 2 and len({prices[option_key(item)][0] for item in known}) == 1:
-            ranked = sorted(known, key=lambda item: prices[option_key(item)][1])
-            return ranked, "Lowest within the comparable user-entered quotes. Other services lack a comparable price."
-        retail = [item for item in eligible if item.get("retail")]
+        matched_keys = {modeled_service_key(item) for item in known}
+        all_entered_mapped = all(quote_service_key(row.quote) in matched_keys for row in rows)
+        if complete and all_entered_mapped:
+            ranked = sorted(eligible, key=lambda item: (prices[option_key(item)][1], item["scenario"]["days"]))
+            return ranked, "Lowest comparable user-entered price among the eligible modeled services."
+        if rows and retail:
+            return [], ("No overall Cheapest recommendation. Entered quotes and published USPS retail estimates "
+                        "cannot be ranked together. Review the prices within each source.")
+        if len(groups) > 1:
+            return [], ("No overall Cheapest recommendation. Some entered quotes have different pickup, drop-off, "
+                        "or destination conditions. Compare entered totals within each group.")
+        if rows:
+            if len(known) >= 2 and all_entered_mapped:
+                return sorted(known, key=lambda item: prices[option_key(item)][1]), (
+                    "Lowest within the comparable user-entered quotes. Other services lack a comparable price."
+                )
+            return [], "No overall Cheapest recommendation. Comparable entered prices are incomplete."
         if len(retail) >= 2:
-            ranked = sorted(retail, key=lambda item: (item["retail"]["high_cents"], item["retail"]["low_cents"]))
-            return ranked, ("Lowest upper end among available USPS retail estimate ranges. UPS and FedEx "
+            return retail, ("Lowest upper end among available USPS retail estimate ranges. UPS and FedEx "
                             "remain unpriced here. Overlapping ranges can change the cheapest option.")
         return [], "Cheapest needs at least two comparable user-entered prices or published retail ranges."
     if priority == "Fastest":

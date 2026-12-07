@@ -6,7 +6,7 @@ from collections import Counter
 from src.education.advisories import USPS_SOURCE, active_items, fresh
 from src.education.analytics import shipment_facts
 from src.education.history import search, similar
-from src.education.prediction import recommendation, service_name
+from src.education.prediction import cheapest_details, recommendation, service_name
 from src.education.pricing import price_label
 
 INTENTS = (
@@ -64,7 +64,7 @@ def offline_intent(text, prior=None):
         word in question for word in ("estimate", "calculate", "source", "published", "table")
     ):
         return "pricing"
-    if "recommend" in question or "best carrier" in question:
+    if any(term in question for term in ("recommend", "best carrier", "cheapest")):
         return "recommendation"
     if any(word in question for word in ("probability", "modeled", "predict", "late", "deadline")):
         return "prediction"
@@ -161,9 +161,14 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
             return None if intent == "recommendation" else "Select Analyze My Shipment in Shipment Planner first."
         options = result["options"]
         if intent == "recommendation":
+            if "cheapest" in question.casefold():
+                shipment = shipment | {"priority": "Cheapest"}
             winner, explanation = recommendation(options, quotes, shipment, result["speed"])
             label = f"{service_name(winner['carrier'], winner['service'])}. " if winner else ""
-            return f"Educational comparison. {label}{explanation}"
+            lines = [f"Educational comparison. {label}{explanation}"]
+            if shipment["priority"] == "Cheapest":
+                lines.extend(cheapest_details(options, quotes, shipment, result["speed"]))
+            return "\n".join(lines)
         if intent == "lowest_risk":
             best = min(options, key=lambda item: item["scenario"]["delay_risk"])
             return (

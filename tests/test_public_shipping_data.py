@@ -7,9 +7,10 @@ from unittest.mock import Mock
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from src.carrier_quotes import ESTIMATE_TYPES, GUARANTEES, create_quote
 from src.education.advisories import fetch_forecast, shipping_forecast, weather_signals
 from src.education.assistant import answer, offline_intent
-from src.education.prediction import evaluate_shipment, recommendation
+from src.education.prediction import cheapest_details, evaluate_shipment, option_key, price_matches, recommendation
 from src.education.pricing import price_label, retail_estimate
 from src.education.public_data import census_points, shipping_reference
 from src.us_simulation.lab import load_public_simulation
@@ -21,6 +22,92 @@ SHIPMENT = {
     "shipping_date": date(2026, 12, 7), "priority": "Cheapest",
     "weight": 8, "length": 14, "width": 10, "height": 8,
 }
+
+
+def entered_quote(carrier, service, amount, shipment=SHIPMENT, **conditions):
+    tender = {"tender": "Drop-off", "destination_type": "Residential"} | conditions
+    return create_quote(
+        carrier=carrier, service=service, total_text=amount, complete_total=True,
+        shipping_date=shipment["shipping_date"], obtained=date.today(), guarantee=GUARANTEES[0],
+        estimate_type=ESTIMATE_TYPES[0], shipment=shipment, package_confirmed=True, pricing_tier="Retail",
+        discounts="None", surcharges="None", **tender,
+    )
+
+
+@pytest.fixture
+def modeled_options(monkeypatch):
+    monkeypatch.setattr("src.education.prediction.validate_shipment",
+                        lambda shipment: validate_shipment(shipment, today=SHIPMENT["shipping_date"]))
+    models, _ = load_public_simulation()
+    return evaluate_shipment(models, SHIPMENT, "CA", "CO")
+
+
+@pytest.mark.parametrize("carrier", ["UPS", "FedEx"])
+def test_single_entered_quote_and_usps_ranges_do_not_produce_overall_winner(modeled_options, carrier):
+    quotes = [entered_quote(carrier, "Ground", "12.00")]
+    assert price_matches(modeled_options, quotes, SHIPMENT)[(carrier.upper(), "GROUND")][1] == 12
+    winner, reason = recommendation(modeled_options, quotes, SHIPMENT, None)
+    assert winner is None and "No overall Cheapest recommendation" in reason
+    entered, retail, comparison, missing = cheapest_details(modeled_options, quotes, SHIPMENT)
+    assert f"{carrier} Ground · $12.00" in entered
+    assert "USPS Ground Advantage $15.40–$34.55" in retail and "USPS Priority Mail $17.05–$53.80" in retail
+    assert "lowest upper end" in comparison
+    assert ("FedEx Ground" if carrier == "UPS" else "UPS Ground") in missing
+    for preference in ("Fastest", "Balanced"):
+        shipment = SHIPMENT | {"priority": preference}
+        before, explanation = recommendation(modeled_options, (), shipment, None)
+        assert recommendation(modeled_options, quotes, shipment, None) == (before, explanation)
+
+
+def test_cheapest_compares_entered_prices_only_within_matching_terms(modeled_options):
+    quotes = [
+        entered_quote("UPS", "Ground", "12.00"),
+        entered_quote("FedEx", "Ground", "14.00"),
+        entered_quote("USPS", "Ground Advantage", "10.00", tender="Pickup"),
+    ]
+    assert recommendation(modeled_options, quotes, SHIPMENT, None)[0] is None
+    notes = cheapest_details(modeled_options, quotes, SHIPMENT)
+    assert any("Lowest eligible entered quote (Drop-off, Residential): UPS Ground · $12.00" in note for note in notes)
+    assert any("Only eligible entered quote (Pickup, Residential): USPS Ground Advantage · $10.00" in note for note in notes)
+    services = {
+        ("USPS", "GROUND_ADVANTAGE"): ("USPS", "Ground Advantage"),
+        ("USPS", "PRIORITY_MAIL"): ("USPS", "Priority Mail"),
+        ("UPS", "GROUND"): ("UPS", "Ground"),
+        ("UPS", "2ND_DAY_AIR"): ("UPS", "2nd Day Air"),
+        ("FEDEX", "GROUND"): ("FedEx", "Ground"),
+        ("FEDEX", "2DAY"): ("FedEx", "2Day"),
+    }
+    all_quotes = [entered_quote(*services[option_key(option)], str(12 + number))
+                  for number, option in enumerate(modeled_options)]
+    winner, reason = recommendation(modeled_options, all_quotes, SHIPMENT, None)
+    assert winner is modeled_options[0] and "Lowest comparable user-entered price" in reason
+
+
+def test_mixed_cheapest_evidence_is_visible_on_both_pages_and_in_the_assistant(monkeypatch):
+    def dated_retail(shipment, carrier, service):
+        return retail_estimate(shipment | {"shipping_date": SHIPMENT["shipping_date"]}, carrier, service)
+
+    monkeypatch.setattr("src.education.prediction.retail_estimate", dated_retail)
+    app = AppTest.from_file(APP).run()
+    next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
+    shipment = app.session_state["shipment"]
+    app.session_state["carrier_quotes"] = [entered_quote("UPS", "Ground", "12.00", shipment)]
+    next(box for box in app.selectbox if box.label == "Compare by").set_value("Cheapest").run()
+    assert not app.exception
+    assert any(metric.value == "No overall cheapest" for metric in app.metric)
+    assert any("UPS Ground · $12.00" in item.value for item in app.text)
+    assert any("USPS Ground Advantage $15.40–$34.55" in item.value for item in app.text)
+    app.switch_page("app_pages/carrier_rates.py").run()
+    assert not app.exception
+    assert any("UPS Ground · $12.00" in item.value for item in app.text)
+    assert set(app.table[0].value["Rank"]) == {"—"}
+    app.switch_page("app_pages/recommendations.py").run()
+    app.chat_input[0].set_value("What is the cheapest option?").run()
+    assert not app.exception
+    response = app.session_state["guidance_messages"][-1][1]
+    assert all(text in response for text in (
+        "No overall Cheapest recommendation", "UPS Ground · $12.00", "USPS Ground Advantage $15.40–$34.55",
+    ))
 
 
 @pytest.mark.parametrize(("service", "weight", "zone", "expected_cents"), [
