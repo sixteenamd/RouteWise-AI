@@ -1,6 +1,10 @@
 import streamlit as st
 
-from src.education.advisories import USPS_SOURCE, active_items, fetch_alerts, fresh
+from src.education.advisories import (
+    USPS_SOURCE, active_items, fetch_alerts, fetch_forecast, fresh, shipping_forecast, weather_signals,
+)
+from src.education.geography import states_for
+from src.education.public_data import census_points
 
 
 @st.cache_data(ttl=300, max_entries=24, show_spinner=False)
@@ -48,3 +52,78 @@ def render_advisories(origin, destination):
             for alert in alerts:
                 st.text(f"{alert['event']} · {alert['area']}\nIssued {alert['issued']}\n{alert['description']}")
                 st.markdown(f"[Official NWS source]({alert['source']})")
+
+
+@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
+def current_conditions(endpoints):
+    """Fetch each unique endpoint/state once. One failed source keeps the others available."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        alerts = {state: executor.submit(fetch_alerts, state) for state in {item[0] for item in endpoints}}
+        forecasts = {point: executor.submit(fetch_forecast, point) for point in {item[1] for item in endpoints}
+                     if point is not None}
+
+        def collect(jobs):
+            available = {}
+            for key, future in jobs.items():
+                try:
+                    available[key] = future.result()
+                except (OSError, KeyError, ValueError, TypeError, AttributeError):
+                    continue
+            return available
+
+        return collect(alerts), collect(forecasts)
+
+
+def render_conditions(shipment, origin, destination):
+    points = census_points()
+    endpoints = tuple((state, tuple(points[postal]) if postal in points and state in states_for(postal) else None)
+                      for state, postal in ((origin, shipment["origin_zip"]), (destination, shipment["destination_zip"])))
+    with st.spinner("Checking National Weather Service conditions…"):
+        alerts, forecasts = current_conditions(endpoints)
+    date = shipment["shipping_date"]
+    st.subheader("Weather along your shipment")
+    st.caption("National Weather Service endpoint forecasts and statewide alerts. Carrier routing is unknown, "
+               "and these conditions do not change the simulated delivery results. "
+               "Alerts are active now and may expire before the shipping date.")
+    context = []
+    for column, side, (state, point) in zip(st.columns(2), ("Origin", "Destination"), endpoints):
+        snapshot = alerts.get(state)
+        forecast = forecasts.get(point)
+        periods = shipping_forecast(forecast, date)
+        advisory = active_items(snapshot) if snapshot else []
+        with column.container(border=True):
+            st.markdown(f"**{side} · {state}**")
+            if periods:
+                for period in periods:
+                    st.write(f"{period['period']} · {period['summary']}")
+                    precip = period["precip"]
+                    st.caption(f"Precipitation {precip if precip is not None else 'unknown'}"
+                               f"{'%' if precip is not None else ''} · "
+                               f"{period['temperature'] if period['temperature'] is not None else 'Temperature unknown'}"
+                               f"{'°' + period['unit'] if period['unit'] and period['temperature'] is not None else ''}"
+                               f" · Wind {period['wind'] or 'unknown'}")
+                    signals = weather_signals(period)
+                    if signals:
+                        st.caption(" · ".join(signals))
+                st.caption(f"Forecast for {date} · retrieved {forecast['retrieved']}")
+                st.markdown(f"[NWS point forecast]({forecast['source']})")
+            elif forecast:
+                st.info("The shipping date is outside the available forecast. Historical seasonality remains in the simulation.")
+            else:
+                st.info("Endpoint forecast unavailable.")
+            if snapshot:
+                st.caption(f"NWS statewide alerts · retrieved {snapshot['retrieved']}")
+                if advisory:
+                    with st.expander(f"View statewide alerts ({len(advisory)} shown)"):
+                        for alert in advisory:
+                            st.warning(f"{alert['event']} · {alert['area']}")
+                else:
+                    st.write("No active alerts returned for this state.")
+            else:
+                st.caption("Statewide alerts unavailable.")
+        context.append({"side": side, "state": state, "periods": periods, "forecast": forecast,
+                        "alert_snapshot": snapshot})
+    st.session_state["education_conditions"] = {"shipment": shipment.copy(), "endpoints": context}
+    st.session_state["education_alerts"] = alerts

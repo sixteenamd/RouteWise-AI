@@ -10,10 +10,9 @@ if educational_entry:
     st.session_state["research_area"] = research_areas[2]
 elif "research_area" not in st.session_state and st.session_state.get("education_mode"):
     st.session_state["research_area"] = research_areas[2]
-research = st.radio(
+research = st.sidebar.radio(
     "Research area",
     research_areas,
-    horizontal=True,
     key="research_area",
 )
 if research == "U.S. Last-Mile Routing":
@@ -22,10 +21,10 @@ if research == "U.S. Last-Mile Routing":
 
 if research == "U.S. Delivery Simulation Lab":
     if educational_entry or st.session_state.get("education_mode"):
+        render_education()
         if st.button("View historical simulation examples"):
             st.session_state["education_mode"] = False
             st.rerun()
-        render_education()
     else:
         render_simulation()
         if st.button("Open Delivery Dashboard"):

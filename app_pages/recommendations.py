@@ -107,18 +107,20 @@ if question and question.strip():
                 raise ValueError("Prediction unavailable.") from None
 
         records, tracking = [], []
-        if topic in ("similar", "history", "cost", "actual_transit", "most_used", "spending", "tracking"):
+        if topic in ("similar", "history", "cost", "actual_transit", "transit_comparison", "most_used", "spending", "tracking"):
             try:
                 records = store.records()
-                if topic in ("tracking", "actual_transit"):
+                if topic in ("tracking", "actual_transit", "transit_comparison"):
                     tracking = tracking_records(store)
             except (OSError, sqlite3.Error):
                 response = "Your shipment history is unavailable."
         if response is None:
+            conditions = st.session_state.get("education_conditions") or {}
             response = tool_answer(
                 topic, question, records=records, shipment=shipment, result=result,
                 quotes=quotes, alerts=alerts, usps_note=st.session_state.get("education_usps_note", ""),
                 predict=reevaluate, tracking=tracking,
+                conditions=conditions["endpoints"] if conditions.get("shipment") == shipment and conditions else (),
             )
     if response is None:
         topic, response = guide(question, prior, shipment, quotes, guaranteed)

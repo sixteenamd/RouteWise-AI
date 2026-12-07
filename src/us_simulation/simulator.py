@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from pandas.tseries.holiday import USFederalHolidayCalendar
 
+from src.education.public_data import shipping_reference
 from src.us_prediction.train import features
 
 # Rounded reference points for state capitals. Distances are spatial proxies.
@@ -41,6 +42,7 @@ class SimulationConfig:
     disruption_probability: float = 0.09
     fixed_slowdown_days: float = 0.0
     unresolved_probability: float = 0.04
+    public_profile: bool = False
 
     def __post_init__(self):
         if self.rows_per_period < 1 or self.seed < 0:
@@ -87,7 +89,18 @@ def add_service_days(day, carrier, days):
     return day
 
 
-def scenario(carrier, service, origin, destination, day, weight_oz, dimensions):
+def planned_transit(carrier, service, origin, destination, public_profile=False):
+    distance = distance_miles(origin, destination)
+    window = (shipping_reference()["service_windows"].get(f"{carrier}/{service}")
+              if public_profile else None)
+    if window:
+        first, last = window["days"]
+        return first + (last - first) * min(distance / 2800, 1)
+    base, per_band = SERVICE_DAYS[carrier, service]
+    return base + per_band * min(distance, 2800) / 1000
+
+
+def scenario(carrier, service, origin, destination, day, weight_oz, dimensions, *, public_profile=False):
     """Build the information available at simulated carrier acceptance."""
     if (carrier, service) not in SERVICE_DAYS or origin not in LOCATIONS or destination not in LOCATIONS:
         raise ValueError("Choose a carrier service and two states supported by the lab.")
@@ -96,8 +109,9 @@ def scenario(carrier, service, origin, destination, day, weight_oz, dimensions):
     if len(dimensions) != 3 or not 4 <= weight_oz <= 320 or any(not 4 <= d <= 24 for d in dimensions):
         raise ValueError("Use 4–320 oz and three dimensions of 4–24 inches.")
     accepted = datetime.combine(day, time(16), timezone.utc)
-    base, per_band = SERVICE_DAYS[carrier, service]
-    planned_days = base + round(per_band * min(distance_miles(origin, destination), 2800) / 1000)
+    planned = planned_transit(carrier, service, origin, destination, public_profile)
+    base = SERVICE_DAYS[carrier, service][0]
+    planned_days = round(planned) if public_profile else base + round(planned - base)
     promised = datetime.combine(add_service_days(day, carrier, planned_days), time(23), timezone.utc)
     return {
         "origin_country": "US", "destination_country": "US",
@@ -109,10 +123,19 @@ def scenario(carrier, service, origin, destination, day, weight_oz, dimensions):
     }
 
 
-def draw_weather(rng, day):
+def draw_weather(rng, day, endpoints=()):
     weights = [0.63, 0.10 if day.month in (12, 1, 2, 3) else 0.015,
                0.10, 0.08 if day.month in (6, 7, 8) else 0.04, 0.095, 0.035]
-    return rng.choice(tuple(WEATHER), p=np.array(weights) / sum(weights))
+    probabilities = np.array(weights) / sum(weights)
+    if endpoints:
+        storms = shipping_reference()["storm_onset_fraction"]
+        observed = [storms.get(state, {}).get(str(day.month), {}) for state in endpoints]
+        signals = np.array([max(rows.get(name, 0) for rows in observed) for name in tuple(WEATHER)[1:]])
+        if signals.sum() > 0.55:
+            signals *= 0.55 / signals.sum()
+        observed_mix = np.r_[1 - signals.sum(), signals]
+        probabilities = 0.55 * probabilities + 0.45 * observed_mix
+    return rng.choice(tuple(WEATHER), p=probabilities)
 
 
 def generate(config, years=PERIODS):
@@ -132,12 +155,12 @@ def generate(config, years=PERIODS):
             origin, destination = rng.choice(states, 2)
             weight = round(float(np.clip(rng.lognormal(3.7, 0.9), 4, 320)), 1)
             dimensions = tuple(np.clip(rng.triangular(4, 8, 24, size=3), 4, 24).round(1))
-            row = scenario(carrier, service, origin, destination, day, weight, dimensions)
-            weather = draw_weather(rng, day)
-            distance = distance_miles(origin, destination)
-            base, per_band = SERVICE_DAYS[carrier, service]
+            row = scenario(carrier, service, origin, destination, day, weight, dimensions,
+                           public_profile=config.public_profile)
+            weather = draw_weather(rng, day, (origin, destination) if config.public_profile else ())
+            planned = planned_transit(carrier, service, origin, destination, config.public_profile)
             actual_days = (
-                base - 0.65 + per_band * min(distance, 2800) / 1000
+                planned - 0.65
                 + 0.42 * holiday_pressure(day)
                 + 0.45 * (weight > 100 or np.prod(dimensions) > 4200)
                 + config.weather_scale * WEATHER[weather]

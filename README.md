@@ -54,3 +54,6 @@ suggested ownership, and private Streamlit Community Cloud deployment.
 
 See [the educational walkthrough](EDUCATIONAL_MVP.md) for the interactive
 predict, compare, save and ask workflow, plus history and advisory setup.
+
+For dated USPS retail data, NWS weather coverage, reproducible simulation, and
+paired synthetic evaluation, see [Public shipping data](PUBLIC_SHIPPING_DATA.md).

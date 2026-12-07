@@ -102,6 +102,14 @@ def create_bundle(output, config):
         "duration_model": chosen, "objectives": {},
     }
     models = {}
+    legacy = None
+    if config.public_profile:
+        from src.education.public_data import REFERENCES
+        from src.us_simulation.lab import load_simulation
+
+        legacy, prior_report = load_simulation()
+        report["legacy_duration_model"] = prior_report["duration_model"]
+        report["reference_sha256"] = sha256((REFERENCES / "shipping_v1.json").read_bytes()).hexdigest()
     for objective in ("duration", "delay"):
         candidate = chosen if objective == "duration" else None
         model, scored = fit(final, objective, weather, candidate)
@@ -126,6 +134,12 @@ def create_bundle(output, config):
         else:
             reference["uncalibrated_brier"] = scored["uncalibrated_brier"]
             reference["precision_recall"] = scored["precision_recall"]
+        if legacy is not None:
+            reference["legacy_on_same_cohorts"] = {
+                "holdout": metrics_on(legacy[objective], x_final, actual, baseline, objective),
+                "stress": metrics_on(legacy[objective], scenario_features(stress, objective, stress_weather),
+                                     targets(stress, objective), baseline, objective),
+            }
         report["objectives"][objective] = reference
         models[objective] = model
 
@@ -143,8 +157,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--config", type=Path, help="Optional local JSON overrides for SimulationConfig.")
+    parser.add_argument("--public-profile", action="store_true", help="Use the pinned public reference inputs.")
     args = parser.parse_args()
     settings = json.loads(args.config.read_text()) if args.config else {}
+    if args.public_profile:
+        settings["public_profile"] = True
     create_bundle(args.output, SimulationConfig(**settings))
 
 

@@ -4,8 +4,8 @@ from src.state import get_saved_shipment, save_shipment, shipment_form_values, s
 from src.validation import SHIPPING_MODES, SHIPPING_PRIORITIES, validate_shipment
 
 st.title("Shipment Planner")
-st.caption("Domestic parcel planning")
-st.write("Enter your parcel once to see modeled delivery scenarios and compare available quotes.")
+st.write("Plan a U.S. parcel shipment. Enter your package once to compare modeled delivery times, "
+         "published retail estimates, and weather at both ZIPs.")
 
 saved = get_saved_shipment()
 if saved:
@@ -62,6 +62,7 @@ if submitted:
         st.error(error)
     if not errors:
         save_shipment(shipment)
+        st.session_state.pop("education_comparison_priority", None)
         st.session_state["education_open"] = True
         st.session_state["education_mode"] = True
         st.switch_page("app_pages/ml_predictions.py")
