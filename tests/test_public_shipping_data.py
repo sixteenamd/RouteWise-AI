@@ -93,6 +93,13 @@ def test_public_bundle_renders_ranked_coverage_and_explains_its_sources(monkeypa
     explanation = answer("pricing", question, records=[], shipment=SHIPMENT, result={"options": options},
                          quotes=(), alerts={}, usps_note="", predict=Mock())
     assert "zones 1–8" in explanation and "s-pm-retail.csv" in explanation and "$15.40" in explanation
+    for phrase, name in (("rainy weather", "Heavy rain"), ("snowstorm", "Snowstorm"),
+                         ("strong winds", "Strong winds"), ("severe regional disruption", "Severe regional disruption")):
+        question = f"How would {phrase} change the modeled delivery?"
+        forecast = answer(offline_intent(question), question, records=[], shipment=SHIPMENT,
+                          result={"options": options, "selected": ("USPS", "GROUND_ADVANTAGE")},
+                          quotes=(), alerts={}, usps_note="", predict=Mock())
+        assert f"{name} gives" in forecast and "percentage points" in forecast
 
 
 def test_dashboard_shows_automatic_weather_on_the_first_submission(monkeypatch):

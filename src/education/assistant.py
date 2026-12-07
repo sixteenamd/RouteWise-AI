@@ -10,7 +10,7 @@ from src.education.prediction import recommendation, service_name
 from src.education.pricing import price_label
 
 INTENTS = (
-    "weather", "usps", "snow", "prediction", "recommendation", "similar", "cost", "history",
+    "weather", "usps", "snow", "weather_scenario", "prediction", "recommendation", "similar", "cost", "history",
     "actual_transit", "transit_comparison", "pricing", "most_used", "spending", "tracking", "lowest_risk", "general",
 )
 STATE_NAMES = dict(zip(
@@ -23,6 +23,17 @@ POSTAL_CARRIER = re.compile(r"\b(?:usps|postal service)\b")
 SERVICE_PROBLEM = re.compile(
     r"\b(?:alerts?|advisor(?:y|ies)|delay(?:s|ed|ing)?|late|disruptions?|outages?|problems?|closures?)\b"
 )
+SCENARIO_TERMS = (
+    ("Severe regional disruption", r"\b(?:regional disruption|severe disruption)\b"),
+    ("Snowstorm", r"\b(?:snow(?:storm|y|fall)?|blizzard)\b"),
+    ("Heavy rain", r"\b(?:rain(?:fall|y)?|downpour)\b"),
+    ("Strong winds", r"\b(?:wind(?:y|s)?|gusts?)\b"),
+    ("Clear", r"\bclear\b"),
+)
+
+
+def weather_scenario(text):
+    return next((scenario for scenario, pattern in SCENARIO_TERMS if re.search(pattern, text.casefold())), None)
 
 
 def offline_intent(text, prior=None):
@@ -31,8 +42,10 @@ def offline_intent(text, prior=None):
         r"\b(?:modeled|simulated|synthetic|scenario)\b", question
     ):
         return "usps"
-    if "snow" in question and any(word in question for word in ("change", "prediction", "what if", "impact")):
-        return "snow"
+    scenario = weather_scenario(question)
+    if scenario and any(word in question for word in ("change", "prediction", "what if", "impact",
+                                                       "modeled", "synthetic", "scenario")):
+        return "snow" if scenario == "Snowstorm" else "weather_scenario"
     if any(word in question for word in ("alert", "weather", "storm", "disruption", "closure")):
         return "weather"
     if "lowest" in question and any(word in question for word in ("risk", "delay", "late")):
@@ -143,7 +156,7 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
         high = max(counts.values())
         leaders = ", ".join(carrier for carrier, count in counts.items() if count == high)
         return f"Most-used carrier in your saved records: {leaders}, with {high} shipment(s) each."
-    if intent in ("prediction", "recommendation", "snow", "lowest_risk"):
+    if intent in ("prediction", "recommendation", "snow", "weather_scenario", "lowest_risk"):
         if not result:
             return None if intent == "recommendation" else "Select Analyze My Shipment in Shipment Planner first."
         options = result["options"]
@@ -158,20 +171,24 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
                 f"deadline-miss risk at {best['scenario']['delay_risk']:.1%}. "
                 "Each service uses its own simulated deadline."
             )
-        if intent == "snow" and all("Snowstorm" in option.get("scenarios", {}) for option in options):
-            options = [option | {"scenario": option["scenarios"]["Snowstorm"]} for option in options]
-        elif intent == "snow":
+        requested = "Snowstorm" if intent == "snow" else weather_scenario(question) if intent == "weather_scenario" else None
+        if requested and all(requested in option.get("scenarios", {}) for option in options):
+            options = [option | {"scenario": option["scenarios"][requested]} for option in options]
+        elif requested:
             try:
-                options = predict(result, "Snowstorm")
+                options = predict(result, requested)
             except (OSError, ValueError):
-                return "The synthetic snowstorm comparison is unavailable."
+                return f"The synthetic comparison for {requested.lower()} is unavailable."
         selected = next(option for option in options if (option["carrier"], option["service"]) == result["selected"])
         normal, scenario = selected["normal"], selected["scenario"]
+        difference = (f" Change from clear: {scenario['days'] - normal['days']:+.1f} days and "
+                      f"{(scenario['delay_risk'] - normal['delay_risk']) * 100:+.1f} percentage points."
+                      if requested else "")
         return (
             f"Synthetic result for {service_name(*result['selected'])}. {scenario['weather']} gives "
             f"{scenario['days']:.1f} days and {scenario['delay_risk']:.1%} deadline-miss risk. "
             f"Clear weather gives {normal['days']:.1f} days and {normal['delay_risk']:.1%} risk. "
-            f"The modeled deadline is {selected['deadline']} on your entered calendar."
+            f"The modeled deadline is {selected['deadline']} on your entered calendar.{difference}"
         )
     if intent in ("cost", "history", "similar", "spending"):
         question = question.casefold()
