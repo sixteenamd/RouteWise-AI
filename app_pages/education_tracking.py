@@ -14,10 +14,10 @@ def copy_tracking_number(number):
     number = normalize_number(number)
     html(f"""
     <style>
-      body {{ margin: 0; font: 16px system-ui, sans-serif; color: #E8F0FA; }}
-      button {{ padding: .45rem .7rem; font: inherit; color: inherit; background: #142339;
-                border: 1px solid #50617B; border-radius: .5rem; cursor: pointer; }}
-      button:focus-visible {{ outline: 2px solid #33CBC1; }}
+      body {{ margin: 0; font: 16px system-ui, sans-serif; color: #172B45; }}
+      button {{ padding: .45rem .7rem; font: inherit; color: inherit; background: #FFFFFF;
+                border: 1px solid #72849B; border-radius: .5rem; cursor: pointer; }}
+      button:focus-visible {{ outline: 2px solid #0F766E; }}
       input {{ box-sizing: border-box; width: 100%; margin-top: .2rem; }}
       [role="status"] {{ display: block; font-size: .8rem; margin-top: .2rem; }}
     </style>
