@@ -29,10 +29,10 @@ METRIC_STYLE = """
 }
 .st-key-decision_metrics [data-testid="stMetricValue"] {
     color: #172B45;
-    font-size: clamp(1.4rem, 2.1vw, 1.85rem);
+    font-size: clamp(1.35rem, 1.8vw, 1.65rem);
 }
 .st-key-decision_metrics [data-testid="stMetricValue"],
-.st-key-decision_metrics [data-testid="stMetricValue"] > div {
+.st-key-decision_metrics [data-testid="stMetricValue"] * {
     white-space: normal;
     overflow-wrap: anywhere;
     overflow: visible;
