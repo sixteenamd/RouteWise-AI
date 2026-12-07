@@ -134,11 +134,13 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
     assert app.title[0].value == "Delivery Dashboard"
     app.switch_page("app_pages/ml_predictions.py").run()
     assert all("Confirm " not in selector.label for selector in app.selectbox)
-    assert len(app.dataframe[0].value) == 5
-    assert len(app.dataframe[1].value) == 6
+    assert len(app.dataframe[0].value) == 6
+    assert list(app.dataframe[1].value['Scenario']) == [
+        'Clear', 'Heavy rain', 'Snowstorm', 'Strong winds', 'Severe regional disruption',
+    ]
     assert {item["carrier"] for item in app.session_state["education_result"]["options"]} == {"USPS", "UPS", "FEDEX"}
     assert any("Synthetic-data simulation" in item.value for item in app.warning)
-    assert len(app.metric) == 5
+    assert len(app.metric) == 6
     assert any(item.label == "Illustrative arrival window" for item in app.metric)
     app.switch_page("app_pages/carrier_rates.py").run()
     assert any(expander.label == "Add an Actual Carrier Quote" for expander in app.expander)

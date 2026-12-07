@@ -7,10 +7,11 @@ from src.education.advisories import USPS_SOURCE, active_items, fresh
 from src.education.analytics import shipment_facts
 from src.education.history import search, similar
 from src.education.prediction import recommendation, service_name
+from src.education.pricing import price_label
 
 INTENTS = (
     "weather", "usps", "snow", "prediction", "recommendation", "similar", "cost", "history",
-    "actual_transit", "most_used", "spending", "tracking", "lowest_risk", "general",
+    "actual_transit", "transit_comparison", "pricing", "most_used", "spending", "tracking", "lowest_risk", "general",
 )
 STATE_NAMES = dict(zip(
     ("AZ", "CA", "CO", "FL", "GA", "IL", "MA", "NC", "NY", "OH", "TX", "WA"),
@@ -38,16 +39,22 @@ def offline_intent(text, prior=None):
         return "lowest_risk"
     if any(word in question for word in ("tracking", "parcel status", "latest scan")):
         return "tracking"
+    if any(word in question for word in ("actual", "past")) and any(word in question for word in ("modeled", "simulated")):
+        return "transit_comparison"
     if "actual transit" in question or "actually take" in question or "actually took" in question:
         return "actual_transit"
     if "most often" in question or "most used" in question:
         return "most_used"
     if "spent on" in question or "total spend" in question:
         return "spending"
-    if any(word in question for word in ("probability", "modeled", "predict", "late", "deadline")):
-        return "prediction"
+    if re.search(r"\b(?:price|prices|pricing|cost estimate|shipping estimate)\b", question) and any(
+        word in question for word in ("estimate", "calculate", "source", "published", "table")
+    ):
+        return "pricing"
     if "recommend" in question or "best carrier" in question:
         return "recommendation"
+    if any(word in question for word in ("probability", "modeled", "predict", "late", "deadline")):
+        return "prediction"
     if any(word in question for word in ("similar", "same size", "this size", "last time")):
         return "similar"
     if any(word in question for word in ("did i pay", "did i spend", "recorded cost", "paid")):
@@ -57,20 +64,53 @@ def offline_intent(text, prior=None):
     return prior if prior in INTENTS and len(question.split()) <= 3 else "general"
 
 
-def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict, tracking=()):
+def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict,
+           tracking=(), conditions=()):
     if intent == "usps":
         note = f"\nYour saved advisory note is unverified. {usps_note}" if usps_note else ""
         return f"{USPS_UNCHECKED}\n{USPS_SOURCE}{note}"
     if intent == "weather":
+        endpoint_weather = []
+        for endpoint in conditions:
+            forecast = endpoint["forecast"]
+            if fresh(forecast) and endpoint["periods"]:
+                details = []
+                for period in endpoint["periods"]:
+                    precip = f"{period['precip']}% precipitation" if period["precip"] is not None else "precipitation unknown"
+                    temperature = (f"{period['temperature']}°{period['unit']}"
+                                   if period["temperature"] is not None and period["unit"] else "temperature unknown")
+                    details.append(f"{period['date']} {period['summary']}, {precip}, {temperature}, "
+                                   f"wind {period['wind'] or 'unknown'}")
+                endpoint_weather.append(f"{endpoint['side']} ({endpoint['state']}) · {' | '.join(details)} "
+                                        f"· retrieved {forecast['retrieved']}")
         active = [snapshot for snapshot in alerts.values() if fresh(snapshot)]
-        if not active:
+        if not active and not endpoint_weather:
             return "No fresh NWS alert result is available. Check current shipping conditions in Delivery Dashboard."
         messages = []
         for snapshot in active:
             events = [f"{item['event']} in {item['area']} (issued {item['issued']})" for item in active_items(snapshot)]
             messages.append(f"{snapshot['state']} · checked {snapshot['retrieved']} · "
                             + ("; ".join(events[:2]) if events else "no alerts returned"))
-        return "Official NWS state-level context. It cannot establish a parcel delay. " + " | ".join(messages)
+        parts = []
+        if endpoint_weather:
+            parts.append("Official NWS endpoint forecasts\n" + "\n".join(endpoint_weather))
+        elif conditions:
+            parts.append("An NWS forecast for this shipment date is unavailable.")
+        if messages:
+            parts.append("Official NWS statewide alerts\n" + " | ".join(messages))
+        return "\n".join(parts) + "\nThese advisories do not change the synthetic prediction."
+    if intent == "pricing":
+        available = [option for option in result["options"] if option.get("retail")] if result else []
+        if not available:
+            return "No published retail estimate is available for the current shipment. Use the official carrier calculators."
+        return ("Published USPS retail estimates. Ranges use zones 1–8 because this route’s tariff zone is unverified. "
+                "Billable weight includes dimensional weight when applicable. The ranges include listed size fees "
+                "for standard rectangular parcels.\n" + "\n".join(
+                    f"{service_name(item['carrier'], item['service'])} · {price_label(item['retail'])} · "
+                    f"{item['retail']['bracket']} {item['retail']['unit']} bracket · "
+                    f"worksheet dated {item['retail']['revision']}\n{item['retail']['source']}"
+                    for item in available
+                ))
     if intent == "tracking":
         if not tracking:
             return "No tracking records are saved in your private history."
@@ -87,6 +127,15 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
         if facts["actual_days"] is None:
             return "Your latest saved shipment has no usable acceptance and delivery timestamp pair."
         return f"Your latest saved shipment took {facts['actual_days']:.1f} days from recorded acceptance to delivery."
+    if intent == "transit_comparison":
+        comparisons = []
+        for record in records:
+            actual = shipment_facts(record, tracking)["actual_days"]
+            if actual is not None:
+                comparisons.append(f"{service_name(record['carrier'], record['service'])} · "
+                                   f"recorded transit {actual:.1f} days · saved synthetic duration {record['duration']:.1f} days")
+        return ("From your saved shipments\n" + "\n".join(comparisons[:3]) if comparisons
+                else "No saved shipment has both a usable recorded transit time and its modeled duration.")
     if intent == "most_used":
         counts = Counter(row["carrier"] for row in records)
         if not counts:

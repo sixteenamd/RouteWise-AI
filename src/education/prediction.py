@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from math import ceil, floor
 
 from src.carrier_quotes import compare_quotes
+from src.education.pricing import retail_estimate
 from src.us_simulation.lab import predict_scenario
 from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, distance_miles, service_day
 from src.validation import validate_shipment
@@ -90,7 +91,12 @@ def rank_options(options, quotes, shipment, speed):
         if len(known) >= 2 and len({prices[option_key(item)][0] for item in known}) == 1:
             ranked = sorted(known, key=lambda item: prices[option_key(item)][1])
             return ranked, "Lowest within the comparable user-entered quotes. Other services lack a comparable price."
-        return [], "A fair cheapest ranking needs at least two comparable user-entered prices."
+        retail = [item for item in eligible if item.get("retail")]
+        if len(retail) >= 2:
+            ranked = sorted(retail, key=lambda item: (item["retail"]["high_cents"], item["retail"]["low_cents"]))
+            return ranked, ("Lowest upper end among available USPS retail estimate ranges. UPS and FedEx "
+                            "remain unpriced here. Overlapping ranges can change the cheapest option.")
+        return [], "Cheapest needs at least two comparable user-entered prices or published retail ranges."
     if priority == "Fastest":
         ranked = sorted(eligible, key=lambda item: (item["scenario"]["days"], item["scenario"]["delay_risk"]))
         return ranked, "Shortest modeled duration among options within the speed preference."
@@ -103,7 +109,7 @@ def rank_options(options, quotes, shipment, speed):
         return (speed_risk + prices[option_key(item)][1] / max_price) / 2 if complete else speed_risk
 
     reason = "Balances modeled duration and deadline risk"
-    reason += " with comparable user-entered prices." if complete else ". Comparable prices are incomplete."
+    reason += " with comparable user-entered prices." if complete else ". Comparable prices are incomplete, so price was excluded."
     return sorted(eligible, key=score), reason
 
 
@@ -129,7 +135,7 @@ def evaluate_shipment(models, shipment, origin, destination):
         historical_day = proxy_date(shipping_day, carrier)
         deadline, cases = predict_scenario(
             models, carrier, service, origin, destination, historical_day,
-            shipment["weight"] * 16, dimensions, DASHBOARD_WEATHER,
+            shipment["weight"] * 16, dimensions, DASHBOARD_WEATHER, public_profile=True,
         )
         normal = cases[0]
         low, high = normal["interval"]
@@ -138,6 +144,7 @@ def evaluate_shipment(models, shipment, origin, destination):
             "deadline": (shipping_day + (deadline.date() - historical_day)).isoformat(),
             "window": [(shipping_day + timedelta(days=days)).isoformat() for days in (floor(low), ceil(high))],
             "normal": normal, "scenario": normal, "scenarios": {case["weather"]: case for case in cases},
+            "retail": retail_estimate(shipment, carrier, service),
         })
     return options
 
