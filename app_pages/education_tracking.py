@@ -39,24 +39,30 @@ def render_tracking(store, shipments):
     st.caption("Automatic carrier scans are unavailable. Enter events you recorded or saw at the carrier.")
     with st.expander("Show private identifier"):
         st.code(record["number"], language=None)
+    updated = False
     with st.form("save_tracking_event"):
         timestamp = st.text_input("Event timestamp (ISO with time zone)", placeholder="2026-12-01T15:15:00Z")
         status = st.selectbox("Event status", STATUSES)
         if st.form_submit_button("Record event"):
             try:
                 append_events(store, record["id"], [manual_event(timestamp, status)])
-                st.rerun()
+                updated = True
+                st.success("Tracking event recorded.")
             except (ValueError, OSError, sqlite3.Error):
                 st.error("Enter a valid event timestamp with a time zone and a supported status.")
     with st.expander("Import reported tracking events"):
-        pasted = st.text_area("Paste timestamp,status rows", placeholder="2026-12-01T15:15:00Z,Accepted",
-                              max_chars=10000)
-        if st.button("Import events"):
-            try:
-                append_events(store, record["id"], import_events(pasted))
-                st.rerun()
-            except (ValueError, OSError, sqlite3.Error):
-                st.error("Use one valid timestamp and supported status per line.")
+        with st.form("import_tracking_events"):
+            pasted = st.text_area("Paste timestamp,status rows", placeholder="2026-12-01T15:15:00Z,Accepted",
+                                  max_chars=10000)
+            if st.form_submit_button("Import events"):
+                try:
+                    append_events(store, record["id"], import_events(pasted))
+                    updated = True
+                    st.success("Tracking events imported.")
+                except (ValueError, OSError, sqlite3.Error):
+                    st.error("Use one valid timestamp and supported status per line.")
+    if updated:
+        record = next(row for row in tracking_records(store) if row["id"] == record["id"])
     events = (*verified, *record["events"])
     if events:
         st.table(events)

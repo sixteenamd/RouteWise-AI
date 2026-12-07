@@ -126,8 +126,12 @@ def test_tracking_ui_saves_unverified_events_and_shows_official_link():
     next(item for item in app.text_input if item.label == "Event timestamp (ISO with time zone)").set_value(timestamp)
     next(item for item in app.selectbox if item.label == "Event status").set_value("Accepted")
     click(app, "Record event")
-    app.run()
     assert any("User-reported" in str(table.value) for table in app.table)
+    next(item for item in app.text_area if item.label == "Paste timestamp,status rows").set_value(
+        f"{timestamp},Out for delivery\n{timestamp},Delivered"
+    )
+    click(app, "Import events")
+    assert any("Out for delivery" in str(table.value) and "Delivered" in str(table.value) for table in app.table)
 
 
 def test_weather_failure_stays_separate_from_predictions(monkeypatch):

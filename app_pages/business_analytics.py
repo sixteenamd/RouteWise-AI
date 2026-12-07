@@ -84,6 +84,8 @@ personal, tracking_tab, research = st.tabs(["Overview", "Tracking", "Industry Re
 store = viewer_history()
 try:
     records = store.records()
+    with tracking_tab:
+        render_tracking(store, records)
     tracking = tracking_records(store)
     with personal:
         carriers = sorted({row["carrier"] for row in records})
@@ -92,8 +94,6 @@ try:
         shown = [row for row in records if not selected or row["carrier"] == selected]
         metrics_and_charts([shipment_facts(row, tracking) for row in shown])
         render_history(store, selected)
-    with tracking_tab:
-        render_tracking(store, records)
 except (OSError, ValueError, sqlite3.Error):
     st.error("Private shipment history is unavailable.")
 with research:
