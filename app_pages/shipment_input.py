@@ -3,9 +3,9 @@ import streamlit as st
 from src.state import get_saved_shipment, save_shipment, shipment_form_values, shipment_summary
 from src.validation import SHIPPING_MODES, SHIPPING_PRIORITIES, validate_shipment
 
-st.title("Shipment Input")
-st.caption("U.S. Shipping Planner · Domestic single-parcel shipping")
-st.write("Enter your shipment and priorities to review the details and available carrier information.")
+st.title("Shipment Planner")
+st.caption("Domestic parcel planning")
+st.write("Enter your parcel once to see modeled delivery scenarios and compare available quotes.")
 
 saved = get_saved_shipment()
 if saved:
@@ -43,11 +43,9 @@ with st.form("shipment_input", border=False):
         index=SHIPPING_PRIORITIES.index(defaults["priority"]),
     )
 
-    submitted = st.form_submit_button("Compare Shipping Options", type="primary")
+    submitted = st.form_submit_button("Analyze My Shipment", type="primary")
 
-    predict = st.form_submit_button("Predict delivery (synthetic)")
-
-if submitted or predict:
+if submitted:
     shipment = {
         "mode": mode,
         "origin_zip": origin_zip,
@@ -64,8 +62,6 @@ if submitted or predict:
         st.error(error)
     if not errors:
         save_shipment(shipment)
-        if predict:
-            st.session_state["education_open"] = True
-            st.session_state["education_mode"] = True
-            st.switch_page("app_pages/ml_predictions.py")
-        st.switch_page("app_pages/carrier_rates.py")
+        st.session_state["education_open"] = True
+        st.session_state["education_mode"] = True
+        st.switch_page("app_pages/ml_predictions.py")

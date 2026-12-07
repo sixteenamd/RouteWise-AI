@@ -51,7 +51,7 @@ def test_public_usps_chart_filters_to_selected_product():
     assert not app.exception
     assert len(app.dataframe[0].value) == 8
     initial = app.dataframe[0].value.copy()
-    app.selectbox[0].set_value("Bound Printed Matter parcels").run()
+    app.selectbox(key="industry_mail_product").set_value("Bound Printed Matter parcels").run()
     assert not app.exception
     assert not initial.equals(app.dataframe[0].value)
 

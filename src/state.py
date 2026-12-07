@@ -24,7 +24,7 @@ def shipment_form_values():
 
     return {
         "mode": "Personal",
-        "origin_zip": "66083",
+        "origin_zip": "90210",
         "destination_zip": "80202",
         "weight": 8.0,
         "length": 14.0,

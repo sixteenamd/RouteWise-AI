@@ -5,11 +5,14 @@ from app_pages.routing_research import render as render_routing
 from app_pages.us_simulation_lab import render as render_simulation
 
 educational_entry = st.session_state.pop("education_open", False)
+research_areas = ("U.S. Delivery Prediction", "U.S. Last-Mile Routing", "U.S. Delivery Simulation Lab")
 if educational_entry:
-    st.session_state["research_area"] = "U.S. Delivery Simulation Lab"
+    st.session_state["research_area"] = research_areas[2]
+elif "research_area" not in st.session_state and st.session_state.get("education_mode"):
+    st.session_state["research_area"] = research_areas[2]
 research = st.radio(
     "Research area",
-    ("U.S. Delivery Prediction", "U.S. Last-Mile Routing", "U.S. Delivery Simulation Lab"),
+    research_areas,
     horizontal=True,
     key="research_area",
 )
@@ -25,7 +28,7 @@ if research == "U.S. Delivery Simulation Lab":
         render_education()
     else:
         render_simulation()
-        if st.button("Predict a shipment"):
+        if st.button("Open Delivery Dashboard"):
             st.session_state["education_mode"] = True
             st.rerun()
     st.stop()

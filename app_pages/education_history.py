@@ -28,7 +28,7 @@ def viewer_history():
     return st.session_state["education_ephemeral_history"]
 
 
-def render_history(store):
+def render_history(store, carrier=None):
     with st.expander("Shipment history"):
         if store.memory is not None:
             st.caption("History stays in this browser session. Export it before leaving.")
@@ -55,7 +55,8 @@ def render_history(store):
                 st.table([{"Destination": "Colorado", "Package": "2 lb · 14 × 10 × 8 in",
                            "Price": "Unknown", "Delivery": "No outcome recorded"}])
                 return
-            matches = search(records, st.text_input("Search by ZIP, state code, carrier or date"))
+            query = st.text_input("Search by ZIP, state code, carrier or date")
+            matches = search([row for row in records if not carrier or row["carrier"] == carrier], query)
             if not matches:
                 st.info("No matching shipments.")
                 return
@@ -69,12 +70,24 @@ def render_history(store):
             actual = st.date_input("Actual delivery date, if known", value=(
                 date.fromisoformat(row["actual_delivery"]) if row["actual_delivery"] else None
             ), key=f"education_outcome_{row['id']}")
-            if st.button("Record actual delivery"):
-                if actual is None or actual > date.today() or actual.isoformat() < row["shipment"]["shipping_date"]:
+            promise = st.text_input(
+                "Original promised delivery timestamp",
+                value=row.get("commitment_at") or "", key=f"education_promise_{row['id']}",
+                help="Optional. Use ISO format with Z or a UTC offset. Enter the original carrier promise only.",
+            )
+            price = st.number_input("Actual price paid (USD)", min_value=0.0, max_value=100000.0,
+                                    value=row["price"] if row["price_basis"] == "User-recorded payment" else None,
+                                    key=f"education_payment_{row['id']}")
+            if st.button("Save reported outcomes"):
+                if actual and (actual > date.today() or actual.isoformat() < row["shipment"]["shipping_date"]):
                     st.error("Choose a delivery date between shipment and today.")
                 else:
-                    store.save(row | {"actual_delivery": actual.isoformat()})
-                    st.success("Your reported delivery date was recorded.")
+                    values = {"actual_delivery": actual.isoformat() if actual else None,
+                              "commitment_at": promise.strip() or None}
+                    if price is not None:
+                        values.update(price=price, price_basis="User-recorded payment")
+                    store.save(row | values)
+                    st.success("Saved your reported outcomes.")
             if st.button("Reuse this shipment"):
                 shipment = row["shipment"]
                 old_day = date.fromisoformat(shipment["shipping_date"])

@@ -92,7 +92,7 @@ def test_similarity_uses_dimensions_and_weight_and_cost_answers_are_grounded():
     text = answer("cost", "What did I pay to ship to Colorado?", **context)
     assert "80202" in text and "$12.25" in text and "User-recorded payment" in text
     assert "No matching record" in answer("cost", "What did I pay to ship to New York?", **context)
-    assert "official page" in answer("usps", "Any USPS disruptions?", **context)
+    assert "Current USPS service status has not been checked." in answer("usps", "Any USPS disruptions?", **context)
 
 
 def test_nws_source_freshness_and_failure():
@@ -130,15 +130,23 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
         monkeypatch.delenv(key, raising=False)
     app = AppTest.from_file(APP).run()
     app.text_input[0].set_value("90210")
-    select_button(app, "Predict delivery (synthetic)")
-    assert app.title[0].value == "Predict delivery"
+    select_button(app, "Analyze My Shipment")
+    assert app.title[0].value == "Delivery Dashboard"
     app.switch_page("app_pages/ml_predictions.py").run()
-    app.selectbox(key="education_origin").set_value("CA")
-    app.selectbox(key="education_destination").set_value("CO")
-    select_button(app, "Predict & compare")
+    assert all("Confirm " not in selector.label for selector in app.selectbox)
+    assert len(app.dataframe[0].value) == 5
+    assert len(app.dataframe[1].value) == 6
+    assert {item["carrier"] for item in app.session_state["education_result"]["options"]} == {"USPS", "UPS", "FEDEX"}
     assert any("Synthetic-data simulation" in item.value for item in app.warning)
-    assert len(app.metric) == 4
-    assert any("Illustrative arrival window" in item.value for item in app.markdown)
+    assert len(app.metric) == 5
+    assert any(item.label == "Illustrative arrival window" for item in app.metric)
+    app.switch_page("app_pages/carrier_rates.py").run()
+    assert any(expander.label == "Add an Actual Carrier Quote" for expander in app.expander)
+    assert "Origin ZIP: 90210" in app.code[0].value
+    assert app.table[0].value["Rank"].tolist() == ["1", "2", "3", "4", "5", "6"]
+    assert set(app.table[0].value["Comparable price (user-entered)"]) == {"Unknown"}
+    app.switch_page("app_pages/ml_predictions.py").run()
+    assert app.title[0].value == "Delivery Dashboard"
     price = next(item for item in app.number_input if item.label == "Actual price paid (USD), if known")
     price.set_value(12.25)
     select_button(app, "Save shipment decision")
@@ -147,11 +155,18 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
     for question, expected in (
         ("What did I pay to ship to Colorado?", "$12.25"),
         ("How would a snowstorm change this prediction?", "Synthetic result"),
-        ("Is USPS experiencing service disruptions?", "official page"),
+        ("Is USPS experiencing service disruptions?", "Current USPS service status has not been checked."),
     ):
         app.chat_input[0].set_value(question).run()
         assert not app.exception, app.exception
         assert expected in app.session_state["guidance_messages"][-1][1]
+    assert any("https://about.usps.com/newsroom/service-alerts/" in item.value for item in app.markdown)
+    app.switch_page("app_pages/business_analytics.py").run()
+    assert not app.exception
+    assert app.title[0].value == "My Shipments"
+    assert [tab.label for tab in app.tabs] == ["Overview", "Tracking", "Industry Research"]
+    assert any(metric.label == "Recorded spend" and metric.value == "$12.25" for metric in app.metric)
+    assert any(metric.label == "Avg. actual transit" and metric.value == "—" for metric in app.metric)
 
 
 def test_cheapest_recommendation_is_limited_to_matching_confirmed_quotes():
