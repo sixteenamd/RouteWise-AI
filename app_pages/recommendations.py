@@ -1,14 +1,54 @@
+import os
+import sqlite3
+
+import skops.io
 import streamlit as st
+from streamlit.errors import StreamlitSecretNotFoundError
+
+from app_pages.education_advisories import current_alerts
+from app_pages.education_history import viewer_history
+from src.education.advisories import fresh
+from src.education.assistant import answer as tool_answer, offline_intent
+from src.education.openai_intent import classify
+from src.education.prediction import model_comparison
+from src.us_simulation.lab import load_simulation
 
 from src.offline_shipping_guidance import guide
 from src.state import get_saved_quotes, get_saved_shipment
 
 st.title("AI Recommendations")
-st.caption("Offline shipping guidance. Online AI is disabled.")
+
+def setting(key):
+    if key in os.environ:
+        return os.environ[key]
+    try:
+        return st.secrets.get("routewise_assistant", {}).get(key, "")
+    except (StreamlitSecretNotFoundError, AttributeError):
+        return ""
+
+
+approved = setting("ROUTEWISE_AI_ENABLED") == "true"
+ledger = setting("ROUTEWISE_AI_BUDGET_DB") if approved else ""
+try:
+    cap = int(setting("ROUTEWISE_AI_CAP_CENTS")) if approved else 0
+except (TypeError, ValueError):
+    cap = 0
+key = setting("OPENAI_API_KEY") if approved and ledger and 1 <= cap <= 1000 else ""
+
+if key:
+    st.caption("RouteWise answers from local tools. Opt in to send only the question text to OpenAI for routing.")
+    use_ai = st.checkbox("Use OpenAI to interpret this question")
+else:
+    st.caption("Offline shipping guidance. Online AI is disabled.")
+    use_ai = False
 shipment = get_saved_shipment()
 quotes = get_saved_quotes()
 guaranteed = st.session_state.get("guaranteed_only", False)
-context = (shipment, quotes, guaranteed)
+store = viewer_history()
+result = st.session_state.get("education_result")
+if result and result["shipment"] != shipment:
+    result = None
+context = (shipment, quotes, guaranteed, store.owner)
 if st.session_state.get("guidance_context") != context:
     st.session_state["guidance_context"] = context
     st.session_state["guidance_messages"] = []
@@ -23,12 +63,52 @@ for role, message in st.session_state["guidance_messages"]:
 
 question = st.chat_input("Ask about shipping or U.S. research", max_chars=500)
 if question and question.strip():
-    topic, answer = guide(question, st.session_state["guidance_topic"], shipment, quotes, guaranteed)
+    prior = st.session_state["guidance_topic"]
+    topic = classify(question, key=key, ledger=ledger, cap=cap, approved=True) if use_ai else None
+    topic = topic or offline_intent(question, prior)
+    response = None
+    if topic != "general":
+        relevant = (result["origin"], result["destination"]) if result else ()
+        alerts = {
+            state: snapshot for state, snapshot in st.session_state.get("education_alerts", {}).items()
+            if state in relevant
+        }
+        if topic == "weather":
+            for state in dict.fromkeys(relevant):
+                if not fresh(alerts.get(state)):
+                    try:
+                        alerts[state] = current_alerts(state)
+                    except (OSError, ValueError, AttributeError):
+                        pass
+            st.session_state["education_alerts"] = alerts
+
+        def reevaluate(context, weather):
+            try:
+                models, _ = st.cache_resource(load_simulation)()
+                return model_comparison(models, shipment, context["origin"], context["destination"],
+                                        context["selected"], weather)
+            except (ValueError, OSError, KeyError, skops.io.exceptions.UntrustedTypesFoundException):
+                raise ValueError("Prediction unavailable.") from None
+
+        records = []
+        if topic in ("similar", "history", "cost"):
+            try:
+                records = store.records()
+            except (OSError, sqlite3.Error):
+                response = "Your shipment history is unavailable."
+        if response is None:
+            response = tool_answer(
+                topic, question, records=records, shipment=shipment, result=result,
+                quotes=quotes, alerts=alerts, usps_note=st.session_state.get("education_usps_note", ""),
+                predict=reevaluate,
+            )
+    if response is None:
+        topic, response = guide(question, prior, shipment, quotes, guaranteed)
     st.session_state["guidance_topic"] = topic
     st.session_state["guidance_messages"] = (
-        st.session_state["guidance_messages"] + [("user", question), ("assistant", answer)]
+        st.session_state["guidance_messages"] + [("user", question), ("assistant", response)]
     )[-8:]
     with st.chat_message("user"):
         st.text(question)
     with st.chat_message("assistant"):
-        st.text(answer)
+        st.text(response)
