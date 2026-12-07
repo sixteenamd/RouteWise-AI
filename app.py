@@ -1,6 +1,10 @@
+from pathlib import Path
+
 import streamlit as st
 
-st.set_page_config(page_title="RouteWise AI", page_icon="📦", layout="wide")
+assets = Path(__file__).with_name("assets")
+st.set_page_config(page_title="RouteWise AI", page_icon=str(assets / "routewise-mark.png"), layout="wide")
+st.logo(str(assets / "routewise-logo.png"), icon_image=str(assets / "routewise-mark.png"), size="large")
 
 navigation = st.navigation(
     [
