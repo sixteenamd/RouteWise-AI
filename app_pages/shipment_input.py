@@ -45,7 +45,9 @@ with st.form("shipment_input", border=False):
 
     submitted = st.form_submit_button("Compare Shipping Options", type="primary")
 
-if submitted:
+    predict = st.form_submit_button("Predict delivery (synthetic)")
+
+if submitted or predict:
     shipment = {
         "mode": mode,
         "origin_zip": origin_zip,
@@ -62,4 +64,8 @@ if submitted:
         st.error(error)
     if not errors:
         save_shipment(shipment)
+        if predict:
+            st.session_state["education_open"] = True
+            st.session_state["education_mode"] = True
+            st.switch_page("app_pages/ml_predictions.py")
         st.switch_page("app_pages/carrier_rates.py")

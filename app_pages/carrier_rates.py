@@ -21,6 +21,11 @@ if shipment is None:
     st.page_link("app_pages/shipment_input.py", label="Open Shipment Input")
     st.stop()
 
+if st.button("Predict this shipment (synthetic)"):
+    st.session_state["education_open"] = True
+    st.session_state["education_mode"] = True
+    st.switch_page("app_pages/ml_predictions.py")
+
 st.subheader("Shipment summary")
 with st.expander("Copy shipment summary", expanded=True):
     st.code(shipment_summary(shipment), language=None)

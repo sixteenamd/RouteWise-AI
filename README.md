@@ -49,3 +49,8 @@ suggested ownership, and private Streamlit Community Cloud deployment.
   and deadline-risk scenarios using synthetic parcels.
 - [Kaggle dataset review](US_KAGGLE_DATASETS.md) records which candidate sources
   support further research and what is needed to obtain them.
+
+## Educational MVP
+
+See [the educational walkthrough](EDUCATIONAL_MVP.md) for the interactive
+predict, compare, save and ask workflow, plus history and advisory setup.
