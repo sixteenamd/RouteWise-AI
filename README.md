@@ -49,3 +49,9 @@ suggested ownership, and private Streamlit Community Cloud deployment.
   and deadline-risk scenarios using synthetic parcels.
 - [Kaggle dataset review](US_KAGGLE_DATASETS.md) records which candidate sources
   support further research and what is needed to obtain them.
+
+## Carrier quote readiness
+
+See [live pricing and deployment readiness](LIVE_QUOTES_READINESS.md) for the
+owner-only USPS activation checklist, current limitations, and provider comparison.
+The application starts with live carrier calls disabled.

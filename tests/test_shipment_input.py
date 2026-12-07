@@ -36,6 +36,9 @@ def test_valid_form_saves_and_opens_carrier_comparison():
     app.radio[0].set_value("Business")
     app.text_input[1].set_value("01234")
     app.selectbox[0].set_value("Fastest")
+    app.selectbox[1].set_value("Commercial")
+    app.selectbox[2].set_value("Pickup")
+    app.selectbox[3].set_value("Within 2 calendar days")
     app.button[0].click().run()
 
     assert not app.exception
@@ -49,6 +52,9 @@ def test_valid_form_saves_and_opens_carrier_comparison():
         "height": 8.0,
         "shipping_date": date.today(),
         "priority": "Fastest",
+        "destination_type": "Commercial",
+        "tender": "Pickup",
+        "speed": "Within 2 calendar days",
     }
     assert app.title[0].value == "Carrier Rate Comparison"
     assert "Live carrier quotes" in app.info[0].value
@@ -71,4 +77,4 @@ def test_placeholder_page_is_registered(page, title):
 
     assert not app.exception
     assert app.title[0].value == title
-    assert "Live carrier quotes" in app.info[0].value
+    assert any("Save a shipment" in item.value for item in app.markdown)

@@ -1,7 +1,10 @@
 import streamlit as st
 
 from src.state import get_saved_shipment, save_shipment, shipment_form_values, shipment_summary
-from src.validation import SHIPPING_MODES, SHIPPING_PRIORITIES, validate_shipment
+from src.validation import (
+    DELIVERY_SPEEDS, DELIVERY_TYPES, SHIPPING_MODES, SHIPPING_PRIORITIES, TENDER_TYPES,
+    validate_shipment,
+)
 
 st.title("Shipment Input")
 st.caption("U.S. Shipping Planner · Domestic single-parcel shipping")
@@ -11,7 +14,7 @@ saved = get_saved_shipment()
 if saved:
     with st.expander("Copy saved shipment summary"):
         st.code(shipment_summary(saved), language=None)
-    st.caption("Changing shipment details clears its saved quotes. Changing only the preference reranks them.")
+    st.caption("Changing the shipment, delivery address type, or pickup/drop-off clears saved quotes. Changing only speed or ranking preference preserves them.")
 
 defaults = shipment_form_values()
 with st.form("shipment_input", border=False):
@@ -43,6 +46,15 @@ with st.form("shipment_input", border=False):
         index=SHIPPING_PRIORITIES.index(defaults["priority"]),
     )
 
+    destination_column, tender_column, speed_column = st.columns(3)
+    destination_type = destination_column.selectbox(
+        "Delivery address type", DELIVERY_TYPES, index=DELIVERY_TYPES.index(defaults["destination_type"]),
+    )
+    tender = tender_column.selectbox("Pickup or drop-off", TENDER_TYPES,
+                                     index=TENDER_TYPES.index(defaults["tender"]))
+    speed = speed_column.selectbox("Desired delivery speed", DELIVERY_SPEEDS,
+                                   index=DELIVERY_SPEEDS.index(defaults["speed"]))
+
     submitted = st.form_submit_button("Compare Shipping Options", type="primary")
 
 if submitted:
@@ -56,6 +68,9 @@ if submitted:
         "height": height,
         "shipping_date": shipping_date,
         "priority": priority,
+        "destination_type": destination_type,
+        "tender": tender,
+        "speed": speed,
     }
     errors = validate_shipment(shipment)
     for error in errors:

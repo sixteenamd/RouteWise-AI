@@ -3,6 +3,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
+from app_pages.live_quote_panel import render_live_quotes, speed_fit
 from src.quote_parser import extract_quote
 
 from src.carrier_quotes import CARRIER_TOOLS, CONDITIONS, ESTIMATE_TYPES, GUARANTEES, RESTRICTED_TIERS, compare_quotes, create_quote
@@ -10,7 +11,7 @@ from src.state import get_saved_quotes, get_saved_shipment, save_quotes, shipmen
 
 st.title("Carrier Rate Comparison")
 st.caption("U.S. Shipping Planner")
-st.info("Live carrier quotes aren’t available yet. Enter quotes you obtained yourself. RouteWise AI does not verify prices, delivery estimates or guarantees.")
+st.caption("User-entered quotes are unverified. Check prices, delivery estimates, and guarantee terms with the carrier.")
 
 for column, (carrier, url) in zip(st.columns(3), CARRIER_TOOLS.items()):
     column.link_button(f"{carrier} calculator", url)
@@ -24,6 +25,9 @@ if shipment is None:
 st.subheader("Shipment summary")
 with st.expander("Copy shipment summary", expanded=True):
     st.code(shipment_summary(shipment), language=None)
+
+live_offers = render_live_quotes(shipment)
+recommendations_panel = st.container()
 
 def reset_editor(values=None, *, edit_index=None, issues=()):
     defaults = {
@@ -159,16 +163,16 @@ if len(quotes) < 30 or edit_index is not None:
             st.session_state["quote_saved"] = True
             st.rerun()
 
-st.subheader("Saved user-entered quotes")
+st.subheader("Shipping options" if live_offers else "Saved user-entered quotes")
 priority = shipment["priority"]
-st.caption(f"Saved preference: {priority}. Ranks apply only within automatically matched shipment and service conditions.")
+st.caption(f"Ranking preference: {priority}. Offers are ranked only alongside quotes with matching shipping conditions.")
 if priority == "Cheapest":
     st.caption("Lowest complete USD total ranks first.")
 elif priority == "Fastest":
     st.caption("Eligible offers need complete totals. Compare like delivery estimate types. Earlier dates or shorter latest transit rank first, then earlier window starts.")
 else:
     st.caption("Balanced score = 60% normalized total + 40% normalized latest delivery time. Lower is better. Each measure is scaled from 0 to 1 within its group. Equal values contribute 0.")
-if not quotes:
+if not quotes and not live_offers:
     st.write("No quotes saved. Obtain two comparable quotes to see a ranking.")
     st.stop()
 
@@ -180,7 +184,28 @@ guaranteed = st.checkbox(
     "Only rank verified guarantees", value=st.session_state.get("guaranteed_only", False),
     key="quote_only_verified", on_change=save_guarantee_filter,
 )
-rows = compare_quotes(quotes, shipment, guaranteed_only=guaranteed)
+all_offers = (*quotes, *live_offers)
+rows = compare_quotes(all_offers, shipment, guaranteed_only=guaranteed)
+
+recommendations_panel.subheader("Compare your options")
+recommendations = {
+    "Cheapest": "lowest complete total",
+    "Fastest": "earliest comparable delivery estimate",
+    "Balanced": "best combined price and delivery speed",
+}
+for column, (preference, reason) in zip(recommendations_panel.columns(3), recommendations.items()):
+    leaders = [
+        result.quote for result in compare_quotes(
+            all_offers, shipment | {"priority": preference}, guaranteed_only=guaranteed,
+        ) if result.rank == 1
+    ]
+    column.markdown(f"**{preference}**")
+    if leaders:
+        names = list(dict.fromkeys(f"{quote.carrier} {quote.service} · ${quote.total:.2f}" for quote in leaders))
+        column.text("\n".join(names))
+        column.caption(f"First in their comparable group by {reason}.")
+    else:
+        column.caption("Add comparable quotes to see a recommendation.")
 group_ids = dict.fromkeys(row.group for row in rows if row.group)
 group_ids = {group: number for number, group in enumerate(group_ids, 1)}
 st.dataframe(pd.DataFrame([
@@ -190,8 +215,12 @@ st.dataframe(pd.DataFrame([
         "Carrier": row.quote.carrier,
         "Service": row.quote.service,
         "Quoted USD": f"${row.quote.total:.2f}" if row.quote.total is not None else "—",
-        "Complete total": "Confirmed by user" if row.quote.complete_total else "Unconfirmed",
+        "Complete total": (
+            ("Confirmed by user" if row.quote.provenance.channel == "User-supplied" else "Reconciled API total")
+            if row.quote.complete_total else "Unconfirmed"
+        ),
         "Delivery estimate": row.quote.delivery_label,
+        "Desired speed": speed_fit(row.quote, shipment),
         "Shipping date": row.quote.shipping_date,
         "Guarantee": row.quote.guarantee_status,
         "Pricing tier": row.quote.pricing_tier,
@@ -205,7 +234,7 @@ st.dataframe(pd.DataFrame([
         "Surcharges": row.quote.surcharges,
         "Cutoff": row.quote.cutoff,
         "Service calendar": row.quote.calendar,
-        "Qualifications": row.quote.qualifications,
+        "Qualifications": row.quote.qualifications or row.quote.terms,
         "Data source": row.quote.provenance.channel,
         "Verification": row.quote.provenance.verification,
         "Recorded at (UTC)": row.quote.provenance.retrieved_at,
@@ -217,6 +246,9 @@ st.dataframe(pd.DataFrame([
         "Unranked reason": row.reason,
     } for row in rows
 ]), hide_index=True)
+
+if not quotes:
+    st.stop()
 
 selected = st.selectbox("Quote to remove", range(len(quotes)),
                         format_func=lambda i: f"{i + 1}. {quotes[i].carrier} · {quotes[i].service}")

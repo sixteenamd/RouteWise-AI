@@ -1,4 +1,4 @@
-"""Boundary for future disabled-by-default carrier adapters. No HTTP implementation."""
+"""Provider-neutral boundary for domestic parcel quotes."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -18,6 +18,7 @@ class QuoteRequest:
     tender: str
     destination_type: str
     pricing_tier: str
+    standard_parcel: bool = False
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class QuoteResponse:
     offers: tuple[Quote, ...] = ()
     unavailable_reason: str | None = None
     warnings: tuple[str, ...] = ()
+    reference_notes: tuple[str, ...] = ()
 
 
 class CarrierAdapter(Protocol):
@@ -34,7 +36,7 @@ class CarrierAdapter(Protocol):
 
 @dataclass(frozen=True)
 class CarrierConfig:
-    """Owner controls for simulations. Production is unsupported in this build."""
+    """Owner controls for simulations. Separate from production connection settings."""
 
     usps: bool = False
     ups: bool = False
