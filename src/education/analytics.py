@@ -1,7 +1,7 @@
 """Derive shipping performance from recorded evidence and preserve its coverage."""
 
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from statistics import mean
 
 from src.education.tracking import parse_time, transit_events
@@ -60,6 +60,15 @@ def history_insights(records, facts):
         return []
     favorite, count = Counter(row["carrier"] for row in facts).most_common(1)[0]
     notes = [f"{favorite} was the most-used carrier with {count} of {len(facts)} selected shipments."]
+    by_destination = defaultdict(list)
+    for fact in facts:
+        if fact["paid"] is not None and fact["destination"]:
+            by_destination[fact["destination"]].append(fact["paid"])
+    priced = [(state, payments) for state, payments in by_destination.items() if len(payments) >= 3]
+    if priced:
+        state, payments = max(priced, key=lambda pair: mean(pair[1]))
+        notes.append(f"{state} had the highest mean recorded cost among destinations with at least three payments: "
+                     f"${mean(payments):.2f} across {len(payments)} shipments.")
     groups = defaultdict(list)
     for row, fact in zip(records, facts):
         ship = row["shipment"]
@@ -69,6 +78,7 @@ def history_insights(records, facts):
                tuple(round(ship[axis] / 2) for axis in ("length", "width", "height")))
         if days is not None and days >= 5 and all(fact[k] is not None for k in ("paid", "actual_days", "customer_on_time")):
             groups[key].append(fact)
+    alternative = None
     for lane, group in sorted(groups.items(), key=lambda entry: -len(entry[1])):
         ground = [row for row in group if row["service"] in ("GROUND", "GROUND_ADVANTAGE")]
         express = [row for row in group if row not in ground]
@@ -76,6 +86,11 @@ def history_insights(records, facts):
             continue
         ground_cost, express_cost = (mean(present(rows, "paid")) for rows in (ground, express))
         rates = [mean(present(rows, "customer_on_time")) for rows in (ground, express)]
+        if ground_cost < express_cost and rates[0] < rates[1] and alternative is None:
+            alternative = (f"For flexible {lane[0]} → {lane[1]} parcels of similar size, ground averaged "
+                           f"${ground_cost:.2f} with {rates[0]:.0%} on time ({len(ground)} records). Expedited averaged "
+                           f"${express_cost:.2f} with {rates[1]:.0%} on time ({len(express)} records). "
+                           "Use the modeled deadline comparison before changing service.")
         if ground_cost < express_cost and rates[0] >= rates[1]:
             notes.append(f"Review ground for flexible {lane[0]} → {lane[1]} shipments. Comparable parcels with "
                          f"at least five calendar days averaged ${ground_cost:.2f} on ground ({len(ground)}, "
@@ -83,7 +98,7 @@ def history_insights(records, facts):
                          f"{rates[1]:.0%}). These historical comparisons do not establish future savings.")
             break
     else:
-        notes.append("There are too few comparable completed shipments to support a ground-versus-expedited cost recommendation.")
+        notes.append(alternative or "No matched ground and expedited group supports a cost-saving recommendation with its recorded deadline outcomes.")
     return notes
 
 
@@ -91,6 +106,7 @@ def observed_export(store, records, facts, *, permitted):
     if store.demo or not permitted:
         return []
     output = []
+    export_time = datetime.now(timezone.utc).isoformat()
     for row, fact in zip(records, facts):
         if row.get("demo") or fact["actual_days"] is None or fact["actual_days"] <= 0:
             continue
@@ -100,7 +116,7 @@ def observed_export(store, records, facts, *, permitted):
             "origin_region": row["origin_state"], "destination_region": row["destination_state"],
             "carrier": row["carrier"], "service": row["service"], "status": "delivered",
             "accepted_at": fact["acceptance"].isoformat(), "delivered_at": fact["delivery"].isoformat(),
-            "observed_at": fact["delivery"].isoformat(), "weight_oz": ship["weight"] * 16,
+            "observed_at": export_time, "weight_oz": ship["weight"] * 16,
             **{f"{axis}_in": ship[axis] for axis in ("length", "width", "height")},
         })
     return output
