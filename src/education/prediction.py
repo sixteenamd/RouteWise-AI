@@ -5,7 +5,8 @@ from datetime import date, timedelta
 from math import ceil, floor
 
 from src.carrier_quotes import compare_quotes
-from src.education.pricing import option_estimate, price_estimate, price_label, retail_estimate
+from src.education.precision_pricing import precise_estimate
+from src.education.pricing import option_estimate, price_label
 from src.us_simulation.lab import predict_scenario
 from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, distance_miles, service_day
 from src.validation import validate_shipment
@@ -95,7 +96,8 @@ def price_options(options, quotes, shipment, speed):
     rows = [row for row in entered_price_rows(quotes, shipment)
             if speed is None or quote_service_key(row.quote) in keys]
     retail = sorted((item for item in eligible if item.get("retail")),
-                    key=lambda item: (item["retail"]["high_cents"], item["retail"]["low_cents"]))
+                    key=lambda item: (item["retail"].get("central_cents", item["retail"]["high_cents"]),
+                                      item["retail"]["low_cents"]))
     return eligible, rows, retail
 
 
@@ -120,7 +122,7 @@ def cheapest_details(options, quotes, shipment, speed=None):
         ranges = "; ".join(f"{service_name(*option_key(item))} {price_label(item['retail'])}" for item in retail)
         notes.append(f"Published USPS retail estimates: {ranges}.")
         if len(retail) > 1:
-            notes.append(f"{service_name(*option_key(retail[0]))} has the lowest upper end within the USPS ranges.")
+            notes.append(f"{service_name(*option_key(retail[0]))} has the lowest central estimate within USPS retail postage.")
 
     for item in eligible:
         estimate = item.get("price_estimate")
@@ -166,8 +168,8 @@ def rank_options(options, quotes, shipment, speed):
                 )
             return [], "No overall Cheapest recommendation. Comparable entered prices are incomplete."
         if len(retail) >= 2:
-            return retail, ("Lowest upper end within the published USPS retail estimates only. "
-                            "Overlapping ranges and different carrier pricing evidence prevent an overall Cheapest result.")
+            return retail, ("Lowest estimated postage within the published USPS retail evidence only. "
+                             "Different price terms and unresolved charges prevent an overall Cheapest result.")
         return [], "Cheapest needs at least two comparable user-entered prices or published retail ranges."
     if priority == "Fastest":
         ranked = sorted(eligible, key=lambda item: (item["scenario"]["days"], item["scenario"]["delay_risk"]))
@@ -183,6 +185,37 @@ def rank_options(options, quotes, shipment, speed):
     reason = "Balances modeled duration and deadline risk"
     reason += " with comparable user-entered prices." if complete else ". Comparable prices are incomplete, so price was excluded."
     return sorted(eligible, key=score), reason
+
+
+
+def estimated_balanced(options):
+    """Rank a strictly compatible educational price group under fixed normalization."""
+    groups = defaultdict(list)
+    for option in options:
+        estimate = option_estimate(option) or {}
+        group = estimate.get("estimated_comparison_group")
+        if group:
+            groups[group].append(option)
+    eligible = next((values for values in groups.values() if len(values) >= 2), None)
+    if not eligible:
+        return None
+
+    cost_low = min(option_estimate(item)["low_cents"] for item in eligible)
+    cost_high = max(option_estimate(item)["high_cents"] for item in eligible)
+    days_min = min(item["scenario"]["days"] for item in eligible)
+    days_max = max(item["scenario"]["days"] for item in eligible)
+
+    def score(item, field):
+        cost = option_estimate(item)[field]
+        case = item["scenario"]
+        return (0.5 * (cost - cost_low) / (cost_high - cost_low or 1)
+                + 0.3 * (case["days"] - days_min) / (days_max - days_min or 1)
+                + 0.2 * case["delay_risk"])
+
+    ordered = sorted(eligible, key=lambda item: score(item, "central_cents"))
+    leading = ordered[0]
+    changed = any(score(item, "low_cents") < score(leading, "high_cents") for item in ordered[1:])
+    return ordered, changed
 
 
 def recommendation(options, quotes, shipment, speed):
@@ -216,8 +249,8 @@ def evaluate_shipment(models, shipment, origin, destination):
             "deadline": (shipping_day + (deadline.date() - historical_day)).isoformat(),
             "window": [(shipping_day + timedelta(days=days)).isoformat() for days in (floor(low), ceil(high))],
             "normal": normal, "scenario": normal, "scenarios": {case["weather"]: case for case in cases},
-            "retail": retail_estimate(shipment, carrier, service) if carrier == "USPS" else None,
-            "price_estimate": price_estimate(shipment, carrier, service) if carrier != "USPS" else None,
+            "retail": precise_estimate(shipment, carrier, service) if carrier == "USPS" else None,
+            "price_estimate": precise_estimate(shipment, carrier, service) if carrier != "USPS" else None,
         })
     return options
 

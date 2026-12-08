@@ -5,7 +5,7 @@ from html import escape
 
 import streamlit as st
 
-from src.education.prediction import cheapest_details, option_key, price_matches, rank_options, service_name
+from src.education.prediction import cheapest_details, estimated_balanced, option_key, price_matches, rank_options, service_name
 from src.education.pricing import estimate_evidence, option_estimate, price_label
 from src.state import get_saved_shipment, save_shipment
 from src.validation import SHIPPING_PRIORITIES
@@ -47,8 +47,18 @@ def price_for(option, prices):
         return f"${entered[1]:.2f}", "Eligible entered quote"
     estimate = option_estimate(option)
     if estimate:
+        center = estimate.get("central_cents")
+        if center is not None and estimate["low_cents"] != estimate["high_cents"]:
+            return f"About ${round(center / 100):,}", estimate["kind"]
         return price_label(estimate), estimate["kind"]
     return "Unavailable", "Price unavailable for these inputs"
+
+
+def range_detail(option, prices):
+    estimate = option_estimate(option)
+    if estimate and option_key(option) not in prices and estimate["low_cents"] != estimate["high_cents"]:
+        return f'<div class="rw-carrier-detail">Plausible range {escape(price_label(estimate))}</div>'
+    return ""
 
 
 def decision_hero(result, winner, reason, prices):
@@ -106,6 +116,16 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
         for detail in cheapest_details(options, quotes, shipment, result["speed"]):
             st.text(detail)
     st.subheader("Compare carriers")
+    if shipment["priority"] == "Balanced" and not prices:
+        comparison = estimated_balanced(options)
+        if comparison:
+            compatible, price_sensitive = comparison
+            st.info(f"Estimated Balanced within USPS retail postage · **{service_text(compatible[0])}**. "
+                    "Weights: 50% cost, 30% modeled delivery time, 20% modeled risk.")
+            if price_sensitive:
+                st.caption("Price-sensitive: the leading option can change across the plausible prices.")
+            else:
+                st.caption("The leading USPS option stays the same across these modeled price bounds.")
     order = sorted(by_carrier, key=lambda carrier: ranks.get(option_key(by_carrier[carrier][0]), 99))
     # Default to the recommendation. An explicit selection is shared across comparison pages.
     selected_key = st.session_state.get("rw_explored_service")
@@ -131,6 +151,7 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
                 f'<div class="rw-carrier-service">{escape(service_text(shown))}</div>'
                 f'<div class="rw-carrier-value"><strong>{escape(cost)}</strong></div>'
                 f'<div class="rw-carrier-detail">{escape(evidence)}</div>'
+                f'{range_detail(shown, prices)}'
                 f'<div class="rw-carrier-value">{case["days"]:.1f} days · {case["delay_risk"]:.1%} modeled risk</div>',
                 unsafe_allow_html=True,
             )
@@ -161,6 +182,13 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
             if estimate:
                 with st.expander("Price evidence and fees"):
                     st.write(estimate_evidence(estimate))
+                    if estimate.get("central_cents") is not None:
+                        st.write(f"{price_label(estimate)} · {estimate['method']}")
+                        dimensional = estimate.get("dimensional_weight_lb")
+                        st.caption(f"Actual weight {estimate['actual_weight_lb']:g} lb · "
+                                   f"DIM weight {f'{dimensional} lb' if dimensional is not None else 'not applied'} · "
+                                   f"Pricing for {estimate['pricing_date']}")
+                        st.markdown(f"[Zone reference]({estimate['zone_source']})")
                     st.write(f"{estimate['included']}. {estimate['excluded']}.")
                     st.markdown(f"Source dated {estimate['revision']} · [Carrier publication]({estimate['source']})")
     return selected

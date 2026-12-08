@@ -11,6 +11,7 @@ from src.carrier_quotes import ESTIMATE_TYPES, GUARANTEES, create_quote
 from src.education.advisories import active_items, fetch_forecast, fetch_observation, shipping_forecast, weather_signals
 from src.education.assistant import answer, offline_intent
 from src.education.prediction import cheapest_details, evaluate_shipment, option_key, price_matches, recommendation
+from src.education.precision_pricing import precise_estimate
 from src.education.pricing import price_label, retail_estimate
 from src.education.public_data import census_points, shipping_reference
 from src.us_simulation.lab import load_public_simulation
@@ -51,10 +52,10 @@ def test_single_entered_quote_and_usps_ranges_do_not_produce_overall_winner(mode
     assert winner is None and "No overall Cheapest recommendation" in reason
     entered, retail, comparison, *estimate_notes = cheapest_details(modeled_options, quotes, SHIPMENT)
     assert f"{carrier} Ground · $12.00" in entered
-    assert "USPS Ground Advantage $15.40–$34.55" in retail and "USPS Priority Mail $17.05–$53.80" in retail
-    assert "lowest upper end" in comparison
+    assert "USPS Ground Advantage $21.80" in retail and "USPS Priority Mail $28.50" in retail
+    assert "lowest central estimate" in comparison
     assert any("Historical UPS retail-based range" in line for line in estimate_notes)
-    assert any("FedEx retail-based estimate" in line for line in estimate_notes)
+    assert any("FedEx retail" in line for line in estimate_notes)
     assert any("overall cheapest service cannot be determined" in line for line in estimate_notes)
     missing = [option | {"price_estimate": None} for option in modeled_options]
     assert any(("FedEx Ground" if carrier == "UPS" else "UPS Ground") in line
@@ -91,9 +92,9 @@ def test_cheapest_compares_entered_prices_only_within_matching_terms(modeled_opt
 
 def test_mixed_cheapest_evidence_is_visible_on_both_pages_and_in_the_assistant(monkeypatch):
     def dated_retail(shipment, carrier, service):
-        return retail_estimate(shipment | {"shipping_date": SHIPMENT["shipping_date"]}, carrier, service)
+        return precise_estimate(shipment | {"shipping_date": SHIPMENT["shipping_date"]}, carrier, service)
 
-    monkeypatch.setattr("src.education.prediction.retail_estimate", dated_retail)
+    monkeypatch.setattr("src.education.prediction.precise_estimate", dated_retail)
     app = AppTest.from_file(APP).run()
     next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
     app.switch_page("app_pages/ml_predictions.py").run()
@@ -109,7 +110,7 @@ def test_mixed_cheapest_evidence_is_visible_on_both_pages_and_in_the_assistant(m
     assert not app.exception
     assert any(metric.value == "No overall cheapest" for metric in app.metric)
     assert any("UPS Ground · $12.00" in item.value for item in app.text)
-    assert any("USPS Ground Advantage $15.40–$34.55" in item.value for item in app.text)
+    assert any("USPS Ground Advantage $21.80" in item.value for item in app.text)
     app.switch_page("app_pages/carrier_rates.py").run()
     assert not app.exception
     assert any("UPS Ground · $12.00" in item.value for item in app.text)
@@ -119,7 +120,7 @@ def test_mixed_cheapest_evidence_is_visible_on_both_pages_and_in_the_assistant(m
     assert not app.exception
     response = app.session_state["guidance_messages"][-1][1]
     assert all(text in response for text in (
-        "No overall Cheapest recommendation", "UPS Ground · $12.00", "USPS Ground Advantage $15.40–$34.55",
+        "No overall Cheapest recommendation", "UPS Ground · $12.00", "USPS Ground Advantage $21.80",
     ))
 
 
@@ -185,15 +186,15 @@ def test_public_bundle_renders_ranked_coverage_and_explains_its_sources(monkeypa
     assert shipping_reference()["noaa_record_counts"] == {"2022": 69887, "2023": 75593}
     options = evaluate_shipment(models, SHIPMENT, "CA", "CO")
     winner, explanation = recommendation(options, (), SHIPMENT, None)
-    assert winner["service"] == "GROUND_ADVANTAGE" and "Lowest upper end" in explanation
+    assert winner["service"] == "GROUND_ADVANTAGE" and "Lowest estimated postage" in explanation
     assert sum(bool(option["retail"]) for option in options) == 2
     assert all(len(option["scenarios"]) == 5 for option in options)
     question = "How were these prices estimated?"
     assert offline_intent(question) == "pricing"
     explanation = answer("pricing", question, records=[], shipment=SHIPMENT, result={"options": options},
                          quotes=(), alerts={}, usps_note="", predict=Mock())
-    assert "1–8, exact zone unresolved" in explanation and "s-pm-retail.csv" in explanation and "$15.40" in explanation
-    assert "Historical UPS retail-based range" in explanation and "FedEx retail-based estimate" in explanation
+    assert "Estimated zone · 5" in explanation and "s-pm-retail.csv" in explanation and "$21.80" in explanation
+    assert "Historical UPS retail-based range" in explanation and "FedEx retail" in explanation
     for phrase, name in (("rainy weather", "Heavy rain"), ("snowstorm", "Snowstorm"),
                          ("strong winds", "Strong winds"), ("severe regional disruption", "Severe regional disruption")):
         question = f"How would {phrase} change the modeled delivery?"
