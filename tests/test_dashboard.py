@@ -168,6 +168,8 @@ def test_tracking_ui_saves_unverified_events_and_shows_official_link():
     next(item for item in app.selectbox if item.label == "Event status").set_value("Accepted")
     click(app, "Record event")
     assert any("User-reported" in str(table.value) for table in app.table)
+    timeline = next(item.value for item in app.markdown if 'aria-label="Recorded tracking timeline"' in item.value)
+    assert "<strong>Accepted</strong>" in timeline and "<strong>In transit</strong>" not in timeline
     next(item for item in app.text_area if item.label == "Paste timestamp,status rows").set_value(
         f"{timestamp},Out for delivery\n{timestamp},Delivered"
     )
@@ -188,5 +190,5 @@ def test_weather_failure_stays_separate_from_predictions(monkeypatch):
     click(app, "Analyze My Shipment")
     app.switch_page("app_pages/ml_predictions.py").run()
     click(app, "Check NOAA / National Weather Service alerts")
-    assert len(app.metric) == 6
+    assert len(app.metric) == 4
     assert any("NWS alerts were unavailable" in info.value for info in app.info)

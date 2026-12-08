@@ -4,6 +4,7 @@ import hashlib
 import os
 import sqlite3
 from datetime import date
+from html import escape
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ from streamlit.errors import StreamlitAuthError
 
 from src.education.history import History, search
 from src.education.prediction import service_name
+from src.education.tracking import parse_time
 from src.state import save_shipment
 
 
@@ -28,19 +30,29 @@ def viewer_history():
     return st.session_state["education_ephemeral_history"]
 
 
-def render_history(store, carrier=None):
-    with st.expander("Shipment history"):
-        if store.memory is not None:
-            st.caption("History stays in this browser session. Export it before leaving.")
-            if os.environ.get("ROUTEWISE_HISTORY_DB") and st.button("Sign in for persistent history"):
-                try:
-                    st.login()
-                except StreamlitAuthError:
-                    st.error("Persistent history sign-in is not configured. Session history is still available.")
-        else:
-            st.caption("History is private to your signed-in account.")
-        try:
-            records = store.records()
+def recorded_status(row, tracking):
+    matching = [event for item in tracking if item["shipment_id"] == row["id"] and item["carrier"] == row["carrier"]
+                for event in item["events"]]
+    if matching:
+        latest = max(matching, key=lambda event: parse_time(event["timestamp"]))
+        return latest["status"], latest["source"]
+    return ("Delivered", "User-reported date") if row["actual_delivery"] else ("Status unknown", "")
+
+
+def render_history(store, carrier=None, tracking=()):
+    st.subheader("Shipment history")
+    try:
+        records = store.records()
+        with st.expander("Import, export & account history"):
+            if store.memory is not None:
+                st.caption("History stays in this browser session. Export it before leaving.")
+                if os.environ.get("ROUTEWISE_HISTORY_DB") and st.button("Sign in for persistent history"):
+                    try:
+                        st.login()
+                    except StreamlitAuthError:
+                        st.error("Persistent history sign-in is not configured. Session history is still available.")
+            else:
+                st.caption("History is private to your signed-in account.")
             if records:
                 st.download_button("Export my shipment history", store.export_json(), "routewise-history.json",
                                    mime="application/json")
@@ -49,17 +61,34 @@ def render_history(store, carrier=None):
                 store.import_json(upload.getvalue())
                 st.success("Import complete. Existing shipment IDs were preserved.")
                 records = store.records()
-            if not records:
-                st.info("No saved shipments.")
-                st.caption("Demo history · illustration only")
-                st.table([{"Destination": "Colorado", "Package": "2 lb · 14 × 10 × 8 in",
-                           "Price": "Unknown", "Delivery": "No outcome recorded"}])
-                return
-            query = st.text_input("Search by ZIP, state code, carrier or date")
-            matches = search([row for row in records if not carrier or row["carrier"] == carrier], query)
-            if not matches:
-                st.info("No matching shipments.")
-                return
+        if not records:
+            st.info("No saved shipments yet.", icon=":material/inventory_2:")
+            st.page_link("app_pages/shipment_input.py", label="Plan a shipment")
+            return
+        query = st.text_input("Search by ZIP, state code, carrier or date", icon=":material/search:")
+        matches = search([row for row in records if not carrier or row["carrier"] == carrier], query)
+        if not matches:
+            st.info("No matching shipments. Try another search or carrier filter.")
+            return
+        with st.container(border=True):
+            for row in matches[:6]:
+                status, evidence = recorded_status(row, tracking)
+                service = service_name(row["carrier"], row["service"])
+                shipment = row["shipment"]
+                cost = (f"${row['price']:.2f}<small>{escape(row['price_basis'])}</small>" if row["price"] is not None
+                        else "—<small>No recorded cost</small>")
+                tone = "unknown" if not evidence else ""
+                st.markdown(
+                    f'<div class="rw-history"><span><strong>{escape(shipment["origin_zip"])} → '
+                    f'{escape(shipment["destination_zip"])}</strong><small>{escape(service)} · '
+                    f'{escape(shipment["shipping_date"])}</small></span>'
+                    f'<span><span class="rw-status {tone}">{escape(status)}</span>'
+                    f'<small>{escape(evidence)}</small></span><span>{cost}</span></div>',
+                    unsafe_allow_html=True,
+                )
+            if len(matches) > 6:
+                st.caption(f"Showing six of {len(matches)}. All matches are available under Shipment details.")
+        with st.expander("Shipment details"):
             row = st.selectbox("Saved shipment", matches, format_func=lambda saved: (
                 f"{saved['shipment']['shipping_date']} · {saved['shipment']['origin_zip']} → "
                 f"{saved['shipment']['destination_zip']} · {service_name(saved['carrier'], saved['service'])}"
@@ -102,5 +131,5 @@ def render_history(store, carrier=None):
                 st.session_state["education_mode"] = True
                 st.session_state["education_open"] = True
                 st.switch_page("app_pages/shipment_input.py")
-        except (OSError, ValueError, sqlite3.Error):
-            st.error("Shipment history is unavailable or the import was invalid.")
+    except (OSError, ValueError, sqlite3.Error):
+        st.error("Shipment history is unavailable or the import was invalid.")

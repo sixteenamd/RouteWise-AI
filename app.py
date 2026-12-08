@@ -5,6 +5,7 @@ import streamlit as st
 assets = Path(__file__).with_name("assets")
 st.set_page_config(page_title="RouteWise AI", page_icon=str(assets / "routewise-mark.png"), layout="wide")
 st.logo(str(assets / "routewise-logo.png"), icon_image=str(assets / "routewise-mark.png"), size="large")
+st.markdown(f"<style>{(assets / 'premium.css').read_text()}</style>", unsafe_allow_html=True)
 
 navigation = st.navigation(
     [

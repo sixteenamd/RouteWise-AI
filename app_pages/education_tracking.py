@@ -1,11 +1,12 @@
 import sqlite3
+from html import escape
 
 import streamlit as st
 from streamlit.components.v1 import html
 
 from src.education.tracking import (
     ManualTracking, STATUSES, TRACKING_LINKS, add_tracking, append_events, detect_carrier,
-    import_events, manual_event, normalize_number, tracking_records,
+    import_events, manual_event, normalize_number, parse_time, tracking_records,
 )
 
 
@@ -49,6 +50,20 @@ def copy_tracking_number(number):
     """, height=86)
 
 
+def render_timeline(events):
+    ordered = sorted(events, key=lambda event: parse_time(event["timestamp"]))
+    latest = ordered[-1]
+    st.markdown(f'Latest recorded status · <span class="rw-status">{escape(latest["status"])}</span>',
+                unsafe_allow_html=True)
+    steps = "".join(
+        f'<li><strong>{escape(event["status"])}</strong>'
+        f'<small>{escape(parse_time(event["timestamp"]).strftime("%b %d, %Y · %H:%M UTC"))}'
+        f' · {escape(event["source"])}</small></li>' for event in ordered
+    )
+    st.markdown(f'<div class="rw-timeline"><ol aria-label="Recorded tracking timeline">{steps}</ol></div>',
+                unsafe_allow_html=True)
+
+
 def render_tracking(store, shipments):
     st.subheader("Shipment tracking")
     st.caption("Tracking identifiers stay in your private history. Open the official carrier site for verified scans.")
@@ -70,7 +85,7 @@ def render_tracking(store, shipments):
                 st.error("Check the tracking number, chosen carrier and shipment. The number may already be saved.")
     rows = {row["id"]: row for row in tracking_records(store)}
     if not rows:
-        st.info("No saved tracking numbers.")
+        st.info("Status unknown. Add a tracking number to organize your recorded updates.", icon=":material/local_shipping:")
         return
     if st.session_state.get("active_tracking_id") not in rows:
         st.session_state["active_tracking_id"] = next(iter(rows))
@@ -87,6 +102,7 @@ def render_tracking(store, shipments):
     st.caption("Automatic carrier scans are unavailable. Enter events you recorded or saw at the carrier.")
     with st.expander("Show private identifier"):
         st.code(record["number"], language=None)
+    timeline = st.container(border=True)
     updated = False
     with st.form("save_tracking_event"):
         timestamp = st.text_input("Event timestamp (ISO with time zone)", placeholder="2026-12-01T15:15:00Z")
@@ -112,7 +128,10 @@ def render_tracking(store, shipments):
     if updated:
         record = next(row for row in tracking_records(store) if row["id"] == record["id"])
     events = (*verified, *record["events"])
-    if events:
-        st.table(events)
-    else:
-        st.info("No events recorded. Status is unknown.")
+    with timeline:
+        if events:
+            render_timeline(events)
+            with st.expander("Recorded event data"):
+                st.table(events)
+        else:
+            st.info("No events recorded. Status is unknown.")

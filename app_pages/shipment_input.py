@@ -4,8 +4,7 @@ from src.state import get_saved_shipment, save_shipment, shipment_form_values, s
 from src.validation import SHIPPING_MODES, SHIPPING_PRIORITIES, validate_shipment
 
 st.title("Shipment Planner")
-st.write("Plan a U.S. parcel shipment. Enter your package once to compare modeled delivery times, "
-         "published retail estimates, and weather at both ZIPs.")
+st.write("Compare modeled delivery times, published retail estimates, and weather for a U.S. parcel.")
 
 saved = get_saved_shipment()
 if saved:
@@ -14,7 +13,7 @@ if saved:
     st.caption("Changing shipment details clears its saved quotes. Changing only the preference reranks them.")
 
 defaults = shipment_form_values()
-with st.form("shipment_input", border=False):
+with st.form("shipment_input"):
     mode = st.radio(
         "Shipping mode",
         SHIPPING_MODES,
@@ -22,6 +21,7 @@ with st.form("shipment_input", border=False):
         horizontal=True,
     )
 
+    st.subheader("Where is it going?")
     origin, destination = st.columns(2)
     origin_zip = origin.text_input("Origin ZIP code", value=defaults["origin_zip"])
     destination_zip = destination.text_input(
@@ -61,8 +61,10 @@ if submitted:
     for error in errors:
         st.error(error)
     if not errors:
+        if saved and any(saved[field] != shipment[field] for field in shipment if field != "priority"):
+            for key in ("rw_explored_service", "rw_weather_scenario"):
+                st.session_state.pop(key, None)
         save_shipment(shipment)
-        st.session_state.pop("education_comparison_priority", None)
         st.session_state["education_open"] = True
         st.session_state["education_mode"] = True
         st.switch_page("app_pages/ml_predictions.py")
