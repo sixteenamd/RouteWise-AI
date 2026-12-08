@@ -5,7 +5,7 @@ from html import escape
 
 import streamlit as st
 
-from src.education.deadline import METHOD, assess_deadline, deadline_note
+from src.education.deadline import LIKELY, METHOD, UNCERTAIN, UNKNOWN, UNLIKELY, assess_deadline, deadline_note
 from src.education.prediction import (
     cheapest_details, closest_deadline_options, deadline_candidates, estimated_balanced, option_key,
     price_matches, rank_options, service_name,
@@ -15,6 +15,7 @@ from src.state import get_saved_shipment, save_shipment
 from src.validation import SHIPPING_PRIORITIES
 
 CARRIERS = {"USPS": "USPS", "UPS": "UPS", "FEDEX": "FedEx"}
+DEADLINE_KPI = {LIKELY: "Likely", UNCERTAIN: "Uncertain", UNLIKELY: "Unlikely", UNKNOWN: "Unknown"}
 
 
 def service_text(option):
@@ -122,13 +123,13 @@ def decision_hero(result, winner, reason, prices):
         ("Recommended service", title, priority),
     )
     if wanted:
+        feasibility = assess_deadline(winner.get("window"), wanted)[0] if winner else None
         stats = (
-            stats[0],
-            ("Estimated arrival", arrival_label(winner["window"]) if winner else "See service windows",
+            ("Estimated shipping cost", cost if winner else "See prices", evidence),
+            ("Estimated arrival", arrival_label(winner["window"]) if winner else "See windows",
              "Clear-weather simulation"),
             ("Requested delivery date", f"{wanted:%b %d, %Y}", "End of the day at the destination"),
-            ("Deadline feasibility", assess_deadline(winner.get("window") if winner else None, wanted)[0]
-             if winner else "See service assessments", METHOD),
+            ("Deadline feasibility", DEADLINE_KPI[feasibility] if winner else "See services", METHOD),
         )
     with st.container(key="rw_primary_metrics"):
         for column, (caption, value, help_text) in zip(st.columns(4), stats):

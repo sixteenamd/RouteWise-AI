@@ -119,7 +119,8 @@ def test_dashboard_deadline_edit_reuses_quotes_and_saved_history(monkeypatch):
     assert not app.exception
     assert app.session_state["shipment"]["deliver_by"] == wanted
     assert "Requested delivery date" in {metric.label for metric in app.metric}
-    assert "Deadline feasibility" in {metric.label for metric in app.metric}
+    feasibility = next(metric for metric in app.metric if metric.label == "Deadline feasibility")
+    assert feasibility.value in ("Likely", "See services")
     assert len(app.dataframe[0].value) == 6
     assert "Customer deadline" in app.dataframe[0].value
     next(button for button in app.button if button.label == "Save shipment decision").click().run()
