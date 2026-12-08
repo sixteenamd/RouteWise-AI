@@ -16,7 +16,8 @@ from src.education.geography import FIPS, resolve_state, states_for
 from src.education.prediction import (
     DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
 )
-from src.education.pricing import PRICE_NOTICE, ZONE_TOOL, option_estimate, price_estimate, price_label
+from src.education.precision_pricing import precise_estimate
+from src.education.pricing import PRICE_NOTICE, ZONE_TOOL, option_estimate, price_label
 from src.state import get_saved_quotes, get_saved_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
 from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, distance_miles
@@ -38,7 +39,7 @@ def resolve_locations(shipment):
 
 
 def render_prices_without_model(shipment):
-    available = [(carrier, service, price_estimate(shipment, carrier, service))
+    available = [(carrier, service, precise_estimate(shipment, carrier, service))
                  for carrier, service in SERVICE_DAYS]
     available = [item for item in available if item[2]]
     if not available:
