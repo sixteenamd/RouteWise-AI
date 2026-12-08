@@ -7,7 +7,7 @@ from src.education.advisories import USPS_SOURCE, active_items, fresh
 from src.education.analytics import shipment_facts
 from src.education.history import search, similar
 from src.education.prediction import cheapest_details, recommendation, service_name
-from src.education.pricing import price_label
+from src.education.pricing import option_estimate, price_label
 
 INTENTS = (
     "weather", "usps", "snow", "weather_scenario", "prediction", "recommendation", "similar", "cost", "history",
@@ -115,17 +115,18 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
             parts.append("Official NWS statewide alerts\n" + " | ".join(messages))
         return "\n".join(parts) + "\nThese advisories do not change the synthetic prediction."
     if intent == "pricing":
-        available = [option for option in result["options"] if option.get("retail")] if result else []
+        available = [(option, estimate) for option in result["options"]
+                     if (estimate := option_estimate(option))] if result else []
         if not available:
-            return "No published retail estimate is available for the current shipment. Use the official carrier calculators."
-        return ("Published USPS retail estimates. Ranges use zones 1–8 because this route’s tariff zone is unverified. "
-                "Billable weight includes dimensional weight when applicable. The ranges include listed size fees "
-                "for standard rectangular parcels.\n" + "\n".join(
-                    f"{service_name(item['carrier'], item['service'])} · {price_label(item['retail'])} · "
-                    f"{item['retail']['bracket']} {item['retail']['unit']} bracket · "
-                    f"worksheet dated {item['retail']['revision']}\n{item['retail']['source']}"
-                    for item in available
-                ))
+            return "No educational price estimate is available for the current shipment. Use the official carrier calculators."
+        lines = ["Educational prices assume standard rectangular parcels. Prices may not be comparable across "
+                 "carriers because of different rate dates and fee coverage."]
+        for item, estimate in available:
+            lines.append(f"{service_name(item['carrier'], item['service'])} · {price_label(estimate)} · "
+                         f"{estimate['kind']} · {estimate['bracket']} {estimate['unit']} billable · {estimate['zones']}. "
+                         f"{estimate['included']}. {estimate['excluded']}. "
+                         f"[Carrier publication dated {estimate['revision']}]({estimate['source']})")
+        return "\n".join(lines)
     if intent == "tracking":
         if not tracking:
             return "No tracking records are saved in your private history."

@@ -2,12 +2,15 @@ from html import escape
 
 import streamlit as st
 
+from app_pages.education_route_map import render_shipment_map
+
 from src.education.advisories import (
     USPS_SOURCE, active_items, daily_destination_forecast, fetch_alerts, fetch_forecast,
     fetch_observation, fresh, shipping_forecast, timestamp, weather_signals,
 )
 from src.education.geography import states_for
 from src.education.public_data import census_points
+from src.education.prediction import option_key, service_name
 
 
 @st.cache_data(ttl=300, max_entries=24, show_spinner=False)
@@ -85,10 +88,15 @@ def current_conditions(endpoints):
         return collect(alerts), reports
 
 
-def render_conditions(shipment, origin, destination, arrival_window=None, arrival_service=None):
+def render_conditions(shipment, origin, destination):
     points = census_points()
     endpoints = tuple((state, tuple(points[postal]) if postal in points and state in states_for(postal) else None)
                       for state, postal in ((origin, shipment["origin_zip"]), (destination, shipment["destination_zip"])))
+    render_shipment_map(shipment, endpoints)
+    model = st.session_state.get("education_result", {})
+    option = next((item for item in model.get("options", ()) if option_key(item) == model.get("selected")), None)
+    matches = model.get("shipment") == shipment and (model.get("origin"), model.get("destination")) == (origin, destination)
+    arrival_window = option["window"] if matches and option else None
     st.subheader("Weather & Delivery Outlook")
     st.caption("National Weather Service conditions are separate from the modeled weather scenarios.")
     with st.spinner("Checking National Weather Service conditions…"):
@@ -108,7 +116,7 @@ def render_conditions(shipment, origin, destination, arrival_window=None, arriva
             else:
                 periods = arrival_periods(forecast, arrival_window)
                 if arrival_window:
-                    st.caption(f"{arrival_service} · Modeled arrival {arrival_window[0]} to {arrival_window[1]}")
+                    st.caption(f"{service_name(*option_key(option))} · Modeled arrival {arrival_window[0]} to {arrival_window[1]}")
             if periods:
                 show_forecast(periods, forecast, arrival_window if not at_origin else None)
             elif not at_origin and not arrival_window:

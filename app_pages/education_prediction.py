@@ -1,11 +1,9 @@
 """Automatic educational shipment dashboard using the pinned model bundle."""
 
 import sqlite3
-from urllib.parse import quote
 
 import altair as alt
 import pandas as pd
-import pydeck as pdk
 import skops.io
 import streamlit as st
 
@@ -18,11 +16,10 @@ from src.education.geography import FIPS, resolve_state, states_for
 from src.education.prediction import (
     DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
 )
-from src.education.pricing import price_label, retail_estimate
-from src.education.public_data import census_points
+from src.education.pricing import PRICE_NOTICE, ZONE_TOOL, option_estimate, price_estimate, price_label
 from src.state import get_saved_quotes, get_saved_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
-from src.us_simulation.simulator import LOCATIONS, distance_miles
+from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, distance_miles
 
 def resolve_locations(shipment):
     confirmations = st.session_state.setdefault("education_zip_confirmations", {})
@@ -40,59 +37,18 @@ def resolve_locations(shipment):
     return locations
 
 
-def render_shipment_map(shipment, origin_state, destination_state):
-    st.subheader("Shipment map")
-    origin, destination = shipment["origin_zip"], shipment["destination_zip"]
-    data = census_points()
-    points = {postal: data[postal] for postal, state in ((origin, origin_state), (destination, destination_state))
-              if postal in data and state in states_for(postal)}
-    missing = [code for code in dict.fromkeys((origin, destination)) if code not in points]
-    if missing:
-        st.caption(f"Map unavailable. No Census ZIP-area coordinates for {', '.join(missing)}.")
+def render_prices_without_model(shipment):
+    available = [(carrier, service, price_estimate(shipment, carrier, service))
+                 for carrier, service in SERVICE_DAYS]
+    available = [item for item in available if item[2]]
+    if not available:
+        st.caption("No educational price covers these inputs. Try the official carrier calculators.")
         return
-
-    start, end = list(reversed(points[origin])), list(reversed(points[destination]))
-
-    def pin(position, label, color):
-        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="72" height="104" viewBox="0 0 18 26">'
-               '<path d="M9 25C7 21 1 14 1 9a8 8 0 1 1 16 0c0 5-6 12-8 16Z" '
-               f'fill="{color}"/></svg>')
-        icon = {"url": "data:image/svg+xml," + quote(svg, safe=""), "width": 72, "height": 104,
-                "anchorX": 36, "anchorY": 100}
-        return {"position": position, "label": label, "icon": icon}
-
-    layers = []
-    if start == end:
-        markers = [pin(start, f"Origin {origin} · Destination {destination}", "#0f766e")]
-        st.caption(f"Origin {origin} and destination {destination} share a ZIP-area center.")
-    else:
-        markers = [pin(start, f"Origin · {origin}", "#0f766e"),
-                   pin(end, f"Destination · {destination}", "#c0392b")]
-        layers.append(pdk.Layer("LineLayer", data=[{"start": start, "end": end}],
-                                get_source_position="start", get_target_position="end",
-                                get_color=[71, 85, 105, 160], get_width=1))
-        st.caption(f"Origin {origin} (teal) → Destination {destination} (red). "
-                   "The straight line is illustrative and connects Census ZIP-area centers. It does not show the carrier’s route.")
-
-    layers.append(pdk.Layer("IconLayer", data=markers, get_position="position", get_icon="icon",
-                            get_size=3, size_units="pixels", pickable=True))
-    view = pdk.data_utils.compute_view([start, end])
-    view.zoom = min(11, view.zoom - 1)
-    st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_style="light",
-                             tooltip={"text": "{label}"}), height=280)
-
-
-def render_retail_without_model(shipment):
-    prices = [(service, retail_estimate(shipment, "USPS", service))
-              for service in ("GROUND_ADVANTAGE", "PRIORITY_MAIL")]
-    if any(price for _, price in prices):
-        st.subheader("Published USPS retail estimates")
-        st.write("Ranges cover zones 1–8 and assume standard rectangular parcels. "
-                 "UPS and FedEx estimates are unavailable.")
-        for service, price in prices:
-            if price:
-                st.markdown(f"{service_name('USPS', service)} · {price_label(price)} · "
-                            f"[worksheet dated {price['revision']}]({price['source']})")
+    st.subheader("Educational prices")
+    st.caption(PRICE_NOTICE)
+    for carrier, service, estimate in available:
+        st.markdown(f"{service_name(carrier, service)} · {price_label(estimate)} · "
+                    f"{estimate['kind']} · [Carrier publication]({estimate['source']})")
 
 
 def render():
@@ -113,8 +69,7 @@ def render():
         return
     if origin not in LOCATIONS or destination not in LOCATIONS:
         st.info("One or both states are outside the synthetic model’s coverage. Manual carrier quotes are still available.")
-        render_retail_without_model(shipment)
-        render_shipment_map(shipment, origin, destination)
+        render_prices_without_model(shipment)
         render_conditions(shipment, origin, destination)
         return
     saved = st.session_state.get("education_result")
@@ -126,7 +81,7 @@ def render():
                 options = evaluate_shipment(models, shipment, origin, destination)
         except (ValueError, OSError, KeyError, OverflowError, skops.io.exceptions.UntrustedTypesFoundException) as error:
             st.error(str(error) if isinstance(error, ValueError) else "The educational model is unavailable.")
-            render_retail_without_model(shipment)
+            render_prices_without_model(shipment)
             render_conditions(shipment, origin, destination)
             return
         saved = {
@@ -187,7 +142,7 @@ def show_result(result):
     ranked, reason, quotes_by_service = compare(result, quotes)
     winner = next(iter(ranked), None)
     decision_hero(result, winner, reason, quotes_by_service)
-    st.warning(SYNTHETIC_NOTICE)
+    st.caption(PRICE_NOTICE)
     actions = st.columns(4) if shipment["mode"] == "Business" else st.columns(3)
     actions[0].page_link("app_pages/recommendations.py", label="Ask RouteWise", icon=":material/forum:")
     actions[1].page_link("app_pages/carrier_rates.py", label="Carrier quotes", icon=":material/compare_arrows:")
@@ -200,25 +155,22 @@ def show_result(result):
     result["selected"] = option_key(selected)
     with st.expander("Compare All Services"):
         st.dataframe(services_table(options, ranked, quotes_by_service), hide_index=True)
-    retail = [option for option in options if option.get("retail")]
-    if retail:
-        with st.expander("How retail estimates were calculated"):
-            st.write("Ranges span USPS zones 1–8 because the official zone for this ZIP pair was not verified. "
-                     "They assume a standard rectangular parcel and include applicable size fees. "
-                     "Optional services and special handling are excluded.")
-            for option in retail:
-                estimate = option["retail"]
-                st.write(f"{service_text(option)} · {price_label(estimate)} · "
-                         f"{estimate['bracket']} {estimate['unit']} billed bracket · "
-                         f"${estimate['fee_cents'] / 100:.2f} size fees · worksheet dated {estimate['revision']}")
-                st.markdown(f"[USPS published retail table]({estimate['source']})")
-    render_shipment_map(shipment, result["origin"], result["destination"])
-    render_conditions(shipment, result["origin"], result["destination"],
-                      arrival_window=selected["window"], arrival_service=service_text(selected))
+    render_conditions(shipment, result["origin"], result["destination"])
     render_advisories(result["origin"], result["destination"])
     weather, scenario_rows = render_weather_scenarios(selected)
     render_save(result, selected, weather, quotes_by_service)
-    with st.expander("How Predictions Work"):
+    with st.expander("How RouteWise Calculates This"):
+        st.write(SYNTHETIC_NOTICE)
+        st.write("Prices assume standard rectangular U.S. parcels and drop-off. Confirm carrier eligibility and "
+                 "any applicable charges. Personal or Business mode does not establish address type or account rates.")
+        st.markdown(f"[Official USPS zone information]({ZONE_TOOL})")
+        for option in options:
+            estimate = option_estimate(option)
+            if estimate:
+                st.markdown(f"**{service_text(option)}** · {estimate['kind']} · {price_label(estimate)} · "
+                            f"{estimate['bracket']} {estimate['unit']} billable · {estimate['zones']}. "
+                            f"{estimate['included']}. {estimate['excluded']}. "
+                            f"[Source dated {estimate['revision']}]({estimate['source']})")
         st.write(
             f"The model uses a {distance_miles(result['origin'], result['destination']):,.0f}-mile state reference "
             "distance, packed weight and dimensions, simulated calendars, service categories, and weather assumptions. "

@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from math import ceil, floor
 
 from src.carrier_quotes import compare_quotes
-from src.education.pricing import price_label, retail_estimate
+from src.education.pricing import option_estimate, price_estimate, price_label, retail_estimate
 from src.us_simulation.lab import predict_scenario
 from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, distance_miles, service_day
 from src.validation import validate_shipment
@@ -122,9 +122,17 @@ def cheapest_details(options, quotes, shipment, speed=None):
         if len(retail) > 1:
             notes.append(f"{service_name(*option_key(retail[0]))} has the lowest upper end within the USPS ranges.")
 
+    for item in eligible:
+        estimate = item.get("price_estimate")
+        if estimate:
+            notes.append(f"{service_name(*option_key(item))} {price_label(estimate)} · {estimate['kind']}.")
+    if any(item.get("price_estimate") for item in eligible):
+        notes.append("Carrier price ranges differ in schedule dates, coverage, fees or other assumptions. "
+                     "Where ranges overlap or charges are unresolved, an overall cheapest service cannot be determined.")
+
     entered_keys = {quote_service_key(row.quote) for row in rows}
     missing = [service_name(*option_key(item)) for item in eligible
-               if modeled_service_key(item) not in entered_keys and not item.get("retail")]
+               if modeled_service_key(item) not in entered_keys and not option_estimate(item)]
     if missing:
         notes.append("Price unavailable for " + ", ".join(missing) + ".")
     return notes
@@ -145,8 +153,8 @@ def rank_options(options, quotes, shipment, speed):
         if complete and all_entered_mapped:
             ranked = sorted(eligible, key=lambda item: (prices[option_key(item)][1], item["scenario"]["days"]))
             return ranked, "Lowest comparable user-entered price among the eligible modeled services."
-        if rows and retail:
-            return [], ("No overall Cheapest recommendation. Entered quotes and published USPS retail estimates "
+        if rows and any(option_estimate(item) for item in eligible):
+            return [], ("No overall Cheapest recommendation. Entered quotes and educational price estimates "
                         "cannot be ranked together. Review the prices within each source.")
         if len(groups) > 1:
             return [], ("No overall Cheapest recommendation. Some entered quotes have different pickup, drop-off, "
@@ -158,8 +166,8 @@ def rank_options(options, quotes, shipment, speed):
                 )
             return [], "No overall Cheapest recommendation. Comparable entered prices are incomplete."
         if len(retail) >= 2:
-            return retail, ("Lowest upper end among available USPS retail estimate ranges. UPS and FedEx "
-                            "remain unpriced here. Overlapping ranges can change the cheapest option.")
+            return retail, ("Lowest upper end within the published USPS retail estimates only. "
+                            "Overlapping ranges and different carrier pricing evidence prevent an overall Cheapest result.")
         return [], "Cheapest needs at least two comparable user-entered prices or published retail ranges."
     if priority == "Fastest":
         ranked = sorted(eligible, key=lambda item: (item["scenario"]["days"], item["scenario"]["delay_risk"]))
@@ -208,7 +216,8 @@ def evaluate_shipment(models, shipment, origin, destination):
             "deadline": (shipping_day + (deadline.date() - historical_day)).isoformat(),
             "window": [(shipping_day + timedelta(days=days)).isoformat() for days in (floor(low), ceil(high))],
             "normal": normal, "scenario": normal, "scenarios": {case["weather"]: case for case in cases},
-            "retail": retail_estimate(shipment, carrier, service),
+            "retail": retail_estimate(shipment, carrier, service) if carrier == "USPS" else None,
+            "price_estimate": price_estimate(shipment, carrier, service) if carrier != "USPS" else None,
         })
     return options
 

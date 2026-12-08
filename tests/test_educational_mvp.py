@@ -139,7 +139,9 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
         'Clear', 'Heavy rain', 'Snowstorm', 'Strong winds', 'Severe regional disruption',
     ]
     assert {item["carrier"] for item in app.session_state["education_result"]["options"]} == {"USPS", "UPS", "FEDEX"}
-    assert any("Synthetic-data simulation" in item.value for item in app.warning)
+    assert any("Educational model estimate" in item.value for item in app.caption)
+    notes = next(panel for panel in app.expander if panel.label == "How RouteWise Calculates This")
+    assert any("Synthetic-data simulation" in item.value for item in notes.markdown)
     assert len(app.metric) == 4
     assert any("Illustrative arrival" in item.value for item in app.markdown)
     app.switch_page("app_pages/carrier_rates.py").run()
