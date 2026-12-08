@@ -103,3 +103,11 @@
 @media(prefers-reduced-motion:reduce) {
   [data-testid=stAppViewContainer] * { transition:none !important; animation:none !important; }
 }
+
+[class*="st-key-rw_shipment_intelligence"][data-testid=stVerticalBlock] {
+  border-color:#dbe3e3; border-radius:20px; box-shadow:var(--rw-shadow); background:#fff;
+}
+.st-key-rw_shipment_intelligence [data-testid=stDeckGlJsonChart] {
+  border:1px solid #dde8e6; border-radius:14px; overflow:hidden; background:#e9f1f1;
+}
+.st-key-rw_shipment_intelligence [data-testid=stButton] { margin-top:1.6rem; }

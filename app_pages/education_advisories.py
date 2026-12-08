@@ -92,15 +92,15 @@ def render_conditions(shipment, origin, destination):
     points = census_points()
     endpoints = tuple((state, tuple(points[postal]) if postal in points and state in states_for(postal) else None)
                       for state, postal in ((origin, shipment["origin_zip"]), (destination, shipment["destination_zip"])))
-    render_shipment_map(shipment, endpoints)
     model = st.session_state.get("education_result", {})
     option = next((item for item in model.get("options", ()) if option_key(item) == model.get("selected")), None)
     matches = model.get("shipment") == shipment and (model.get("origin"), model.get("destination")) == (origin, destination)
     arrival_window = option["window"] if matches and option else None
-    st.subheader("Weather & Delivery Outlook")
-    st.caption("National Weather Service conditions are separate from the modeled weather scenarios.")
     with st.spinner("Checking National Weather Service conditions…"):
         alerts, forecasts = current_conditions(endpoints)
+    render_shipment_map(shipment, endpoints, forecasts, option if matches else None)
+    st.subheader("Weather & Delivery Outlook")
+    st.caption("National Weather Service conditions are separate from the modeled weather scenarios.")
 
     context = []
     for column, side, (state, point) in zip(st.columns(2), ("Origin", "Destination"), endpoints):
