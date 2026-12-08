@@ -3,8 +3,8 @@ from html import escape
 import streamlit as st
 
 from src.education.advisories import (
-    USPS_SOURCE, active_items, daily_destination_forecast, fetch_alerts, fetch_forecast, fetch_observation, fresh,
-    shipping_forecast, timestamp, weather_signals,
+    USPS_SOURCE, active_items, daily_destination_forecast, fetch_alerts, fetch_forecast,
+    fetch_observation, fresh, shipping_forecast, timestamp, weather_signals,
 )
 from src.education.geography import states_for
 from src.education.public_data import census_points
@@ -85,95 +85,98 @@ def current_conditions(endpoints):
         return collect(alerts), reports
 
 
-def render_conditions(shipment, origin, destination, arrival_window=None):
+def render_conditions(shipment, origin, destination, arrival_window=None, arrival_service=None):
     points = census_points()
     endpoints = tuple((state, tuple(points[postal]) if postal in points and state in states_for(postal) else None)
                       for state, postal in ((origin, shipment["origin_zip"]), (destination, shipment["destination_zip"])))
+    st.subheader("Weather & Delivery Outlook")
+    st.caption("National Weather Service conditions are separate from the modeled weather scenarios.")
     with st.spinner("Checking National Weather Service conditions…"):
         alerts, forecasts = current_conditions(endpoints)
-    ship_day = shipment["shipping_date"]
-    st.subheader("Departure weather and arrival forecast")
-    st.caption("National Weather Service forecasts cover each ZIP area. Statewide alerts are active now "
-               "and may expire before the shipment travels.")
+
     context = []
     for column, side, (state, point) in zip(st.columns(2), ("Origin", "Destination"), endpoints):
         snapshot = alerts.get(state)
-        forecast = forecasts.get(point)
+        forecast = forecasts.get(point) or {}
         at_origin = side == "Origin"
-        periods = shipping_forecast(forecast, ship_day) if at_origin else []
-        heading = "Origin weather" if at_origin else "Destination arrival forecast"
-        arrival_dates = ""
-        if not at_origin and arrival_window:
-            first, last = arrival_window
-            arrival_dates = first if first == last else f"{first} to {last}"
-            periods = [p for p in (forecast or {}).get("periods", []) if first <= p["date"] <= last]
-        advisory = active_items(snapshot) if snapshot else []
         with column.container(border=True, key=f"rw_panel_forecast_{side}"):
-            st.markdown(f"**{heading} · {state}**")
-            if arrival_dates:
-                st.caption(f"Estimated arrival window · {arrival_dates}")
-            observation = (forecast or {}).get("observation")
-            if at_origin and observation:
-                reading = []
-                if observation["temp"] is not None:
-                    reading.append(f"{observation['temp']}°F")
-                if observation["summary"]:
-                    reading.append(observation["summary"])
-                icon = forecast_icon(observation["summary"])
-                st.markdown(f'<div class="rw-forecast"><span class="rw-weather-icon" aria-hidden="true">{icon}</span>'
-                            f'<div>Latest observation · {escape(" · ".join(reading))}</div></div>', unsafe_allow_html=True)
-                observed = observation["observed"]
-                st.caption(f"{observation['station']} · {observed:%b %d, %H:%M %Z}")
-            elif at_origin:
-                st.caption("Station observation unavailable.")
+            st.markdown(f"**{side} · {state}**")
+            if at_origin:
+                periods = shipping_forecast(forecast, shipment["shipping_date"])
+                show_observation(forecast.get("observation"))
+                st.caption(f"Departure forecast · {shipment['shipping_date']:%b %d}")
+            else:
+                periods = arrival_periods(forecast, arrival_window)
+                if arrival_window:
+                    st.caption(f"{arrival_service} · Modeled arrival {arrival_window[0]} to {arrival_window[1]}")
             if periods:
-                if not at_origin:
-                    for headline, details, notes in daily_destination_forecast(periods):
-                        with st.expander(headline, expanded=False):
-                            st.caption(details)
-                            if notes:
-                                st.caption(" · ".join(notes))
-                else:
-                    for period in periods:
-                        with st.expander(f"{period['date']} · {period['period']} · {period['summary']}", expanded=False):
-                            precip = period["precip"]
-                            st.caption(f"Precipitation {precip if precip is not None else 'unknown'}"
-                                       f"{'%' if precip is not None else ''} · "
-                                       f"{period['temperature'] if period['temperature'] is not None else 'Temperature unknown'}"
-                                       f"{'°' + period['unit'] if period['unit'] and period['temperature'] is not None else ''}"
-                                       f" · Wind {period['wind'] or 'unknown'}")
-                            signals = weather_signals(period)
-                            if signals:
-                                st.caption(" · ".join(signals))
-                if at_origin:
-                    st.caption(f"Departure forecast for {ship_day}")
-                elif periods[0]["date"] > first or periods[-1]["date"] < last:
-                    st.caption("NWS currently covers only part of the estimated arrival window.")
-                refreshed = timestamp(forecast["retrieved"]).strftime("%b %d, %H:%M %Z")
-                st.caption(f"NWS forecast updated {refreshed}")
-                lat, lon = point
-                public_url = f"https://forecast.weather.gov/MapClick.php?lat={lat:.3f}&lon={lon:.3f}"
-                st.markdown(f"[View the full local forecast on weather.gov]({public_url})")
+                show_forecast(periods, forecast, arrival_window if not at_origin else None)
             elif not at_origin and not arrival_window:
-                st.info("An estimated arrival window is needed for the destination forecast.")
-            elif not at_origin and forecast and forecast.get("periods"):
-                st.info("The estimated arrival window is outside the available NWS forecast.")
-            elif forecast and forecast.get("periods"):
-                st.info("The shipping date is outside the available forecast. Historical seasonality remains in the simulation.")
+                st.info("An arrival window is needed for the destination forecast.")
+            elif forecast.get("periods"):
+                topic = "shipping date" if at_origin else "estimated arrival window"
+                st.info(f"The {topic} is outside the available NWS forecast.")
             else:
                 st.info("Endpoint forecast unavailable.")
+            advisory = active_items(snapshot) if fresh(snapshot) else []
             if advisory:
                 st.caption(f"{len(advisory)} statewide alerts shown in Current shipping conditions.")
-            elif snapshot:
+            elif fresh(snapshot):
                 st.caption("NWS returned no active statewide alerts.")
             else:
-                st.caption("Statewide alerts unavailable.")
+                st.caption("Current statewide alerts unavailable.")
         context.append({"side": side, "state": state, "periods": periods,
-                        "forecast": forecast if forecast and forecast.get("periods") else None,
-                        "alert_snapshot": snapshot})
+                        "forecast": forecast if forecast.get("periods") else None, "alert_snapshot": snapshot})
     st.session_state["education_conditions"] = {"shipment": shipment.copy(), "endpoints": context}
     st.session_state["education_alerts"] = alerts
 
+
+def arrival_periods(forecast, window):
+    if not window:
+        return []
+    first, last = window
+    return [period for period in forecast.get("periods", ()) if first <= period["date"] <= last]
+
+
+def show_observation(observation):
+    if not observation:
+        st.caption("Recent NWS station observation unavailable.")
+        return
+    reading = [observation["summary"]]
+    if observation["temp"] is not None:
+        reading.insert(0, f"{observation['temp']}°F")
+    st.write("Latest observation · " + " · ".join(filter(None, reading)))
+    st.caption(f"{observation['station']} · {observation['observed']:%b %d, %H:%M %Z}")
+    st.markdown(f"[NWS station observation]({observation['source']})")
+
+
+def show_forecast(periods, forecast, arrival_window):
+    period = periods[0]
+    temperature = (f"{period['temperature']}°{period['unit']}"
+                   if period['unit'] and period['temperature'] is not None else "Temperature unknown")
+    st.markdown(f'<div class="rw-forecast"><span class="rw-weather-icon" aria-hidden="true">'
+                f'{forecast_icon(period["summary"])}</span>'
+                f'<div><b>{escape(temperature)}</b><br>{escape(period["summary"])}</div></div>',
+                unsafe_allow_html=True)
+    st.caption(period_detail(period))
+    refreshed = timestamp(forecast["retrieved"]).strftime("%b %d, %H:%M %Z")
+    st.markdown(f"First available period · {period['date']} · Retrieved {refreshed} · [NWS]({forecast['source']})")
+    if arrival_window:
+        if periods[0]["date"] > arrival_window[0] or periods[-1]["date"] < arrival_window[-1]:
+            st.caption("NWS currently covers only part of the estimated arrival window.")
+        for headline, details, notes in daily_destination_forecast(periods):
+            with st.expander(headline):
+                st.caption(details)
+                if notes:
+                    st.caption(" · ".join(notes))
+                for row in periods:
+                    if headline.startswith(row["date"]) and row.get("detail"):
+                        st.text(f"{row['period']} · {row['detail']}")
+    elif len(periods) > 1:
+        with st.expander("More departure forecast periods"):
+            for row in periods[1:]:
+                st.write(f"{row['period']} · {row['summary']}")
+                st.caption(period_detail(row))
 
 
 def forecast_icon(summary):
@@ -187,3 +190,9 @@ def forecast_icon(summary):
     if "cloud" in text or "fog" in text:
         return "☁"
     return "☀" if "sun" in text or "clear" in text else "◌"
+
+
+def period_detail(period):
+    precip = period["precip"]
+    amount = f"{precip}%" if precip is not None else "unknown"
+    return f"Precipitation {amount} · Wind {period['wind'] or 'unknown'}"

@@ -40,10 +40,12 @@ def resolve_locations(shipment):
     return locations
 
 
-def render_shipment_map(shipment):
-    st.subheader("Shipment overview")
+def render_shipment_map(shipment, origin_state, destination_state):
+    st.subheader("Shipment map")
     origin, destination = shipment["origin_zip"], shipment["destination_zip"]
-    points = census_points()
+    data = census_points()
+    points = {postal: data[postal] for postal, state in ((origin, origin_state), (destination, destination_state))
+              if postal in data and state in states_for(postal)}
     missing = [code for code in dict.fromkeys((origin, destination)) if code not in points]
     if missing:
         st.caption(f"Map unavailable. No Census ZIP-area coordinates for {', '.join(missing)}.")
@@ -70,14 +72,14 @@ def render_shipment_map(shipment):
                                 get_source_position="start", get_target_position="end",
                                 get_color=[71, 85, 105, 160], get_width=1))
         st.caption(f"Origin {origin} (teal) → Destination {destination} (red). "
-                   "The line connects ZIP-area centers. The carrier’s route may vary.")
+                   "The straight line is illustrative and connects Census ZIP-area centers. It does not show the carrier’s route.")
 
     layers.append(pdk.Layer("IconLayer", data=markers, get_position="position", get_icon="icon",
-                            get_size=3, size_units="pixels", pickable=True))
+                            get_size=26, size_units="pixels", pickable=True))
     view = pdk.data_utils.compute_view([start, end])
     view.zoom = min(11, view.zoom - 1)
     st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_style="light",
-                             tooltip={"text": "{label}"}), height=320)
+                             tooltip={"text": "{label}"}), height=280)
 
 
 def render_retail_without_model(shipment):
@@ -112,6 +114,7 @@ def render():
     if origin not in LOCATIONS or destination not in LOCATIONS:
         st.info("One or both states are outside the synthetic model’s coverage. Manual carrier quotes are still available.")
         render_retail_without_model(shipment)
+        render_shipment_map(shipment, origin, destination)
         render_conditions(shipment, origin, destination)
         return
     saved = st.session_state.get("education_result")
@@ -185,7 +188,6 @@ def show_result(result):
     winner = next(iter(ranked), None)
     decision_hero(result, winner, reason, quotes_by_service)
     st.warning(SYNTHETIC_NOTICE)
-    render_shipment_map(shipment)
     actions = st.columns(4) if shipment["mode"] == "Business" else st.columns(3)
     actions[0].page_link("app_pages/recommendations.py", label="Ask RouteWise", icon=":material/forum:")
     actions[1].page_link("app_pages/carrier_rates.py", label="Carrier quotes", icon=":material/compare_arrows:")
@@ -210,7 +212,9 @@ def show_result(result):
                          f"{estimate['bracket']} {estimate['unit']} billed bracket · "
                          f"${estimate['fee_cents'] / 100:.2f} size fees · worksheet dated {estimate['revision']}")
                 st.markdown(f"[USPS published retail table]({estimate['source']})")
-    render_conditions(shipment, result["origin"], result["destination"], arrival_window=selected["window"])
+    render_shipment_map(shipment, result["origin"], result["destination"])
+    render_conditions(shipment, result["origin"], result["destination"],
+                      arrival_window=selected["window"], arrival_service=service_text(selected))
     render_advisories(result["origin"], result["destination"])
     weather, scenario_rows = render_weather_scenarios(selected)
     render_save(result, selected, weather, quotes_by_service)

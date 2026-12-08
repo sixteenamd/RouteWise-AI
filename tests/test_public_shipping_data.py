@@ -8,7 +8,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from src.carrier_quotes import ESTIMATE_TYPES, GUARANTEES, create_quote
-from src.education.advisories import fetch_forecast, shipping_forecast, weather_signals
+from src.education.advisories import active_items, fetch_forecast, fetch_observation, shipping_forecast, weather_signals
 from src.education.assistant import answer, offline_intent
 from src.education.prediction import cheapest_details, evaluate_shipment, option_key, price_matches, recommendation
 from src.education.pricing import price_label, retail_estimate
@@ -259,3 +259,36 @@ def test_companion_prompts_remain_grounded_and_actionable():
     assert offline_intent("Which carrier would be faster?") == "recommendation"
     assert offline_intent("What happens if there is a snowstorm?") == "snow"
     assert offline_intent("What did I pay last time?") == "cost"
+
+
+def test_recent_origin_station_and_expired_alerts():
+    now = datetime(2026, 12, 7, 15, tzinfo=timezone.utc)
+    stations = {"features": [{"properties": {"stationIdentifier": code}} for code in ("STALE", "RECENT")]}
+
+    def report(hour):
+        return {"properties": {"timestamp": f"2026-12-07T{hour:02}:00:00Z",
+                               "temperature": {"value": 5, "unitCode": "wmoUnit:degC"},
+                               "textDescription": "Light rain"}}
+
+    opener = Mock(side_effect=[BytesIO(json.dumps(item).encode()) for item in (stations, report(5), report(14))])
+    observation = fetch_observation((34.1, -118.1), opener=opener, now=now)
+    assert (observation["station"], observation["temp"]) == ("RECENT", 41)
+    assert active_items({"alerts": [{"expires": stamp} for stamp in (
+        "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z")]}, now=now) == [
+        {"expires": "2026-12-07T16:00:00Z"}]
+
+
+def test_dashboard_keeps_model_when_shipment_is_beyond_forecast(monkeypatch):
+    day = date.today().isoformat()
+    forecast = {"periods": [{"date": day, "until": day + "T18:00:00-07:00"}]}
+    origin, destination = (tuple(census_points()[zip_code]) for zip_code in ("90210", "80202"))
+    monkeypatch.setattr("app_pages.education_advisories.current_conditions",
+                        Mock(return_value=({}, {origin: forecast, destination: forecast})))
+    app = AppTest.from_file(APP).run()
+    app.date_input[0].set_value(date.today() + timedelta(days=14))
+    next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
+    assert not app.exception
+    assert any("shipping date is outside" in item.value for item in app.info)
+    assert any("arrival window is outside" in item.value for item in app.info)
+    assert app.get("deck_gl_json_chart")
+    assert len(app.metric) == 4

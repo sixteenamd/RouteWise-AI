@@ -4,7 +4,7 @@ import json
 import re
 import ssl
 from functools import lru_cache
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -113,18 +113,24 @@ def fetch_forecast(point, *, opener=open_nws, now=None):
     return {"periods": periods, "retrieved": now.isoformat(), "source": url}
 
 
-def fetch_observation(point, *, opener=open_nws):
+def fetch_observation(point, *, opener=open_nws, now=None):
+    """Use a recent report from one of the ZIP area’s first three NWS stations."""
+    now = now or datetime.now(timezone.utc)
     lat, lon = point
+    if not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        raise ValueError("Invalid weather reference point.")
     stations = read_nws(f"{NWS_API}/points/{lat:.3f},{lon:.3f}/stations", opener)
     for feature in stations.get("features", [])[:3]:
-        station = feature["properties"]
-        code = station["stationIdentifier"]
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", code):
-            continue
-        url = f"{NWS_API}/stations/{code}/observations/latest"
         try:
+            station = feature["properties"]
+            code = station["stationIdentifier"]
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", code):
+                continue
+            url = f"{NWS_API}/stations/{code}/observations/latest"
             report = read_nws(url, opener)["properties"]
             observed = timestamp(report["timestamp"])
+            if not timedelta() <= now - observed <= timedelta(hours=3):
+                continue
             temp = report.get("temperature") or {}
             fahrenheit = None
             if temp.get("unitCode") == "wmoUnit:degC" and isinstance(temp.get("value"), (int, float)):
@@ -133,9 +139,9 @@ def fetch_observation(point, *, opener=open_nws):
             if fahrenheit is not None or summary:
                 return {"observed": observed, "temp": fahrenheit, "summary": summary,
                         "station": station.get("name") or code, "source": url}
-        except (OSError, KeyError, ValueError, TypeError):
+        except (OSError, KeyError, ValueError, TypeError, AttributeError):
             continue
-    raise ValueError("No station reading available.")
+    raise ValueError("No recent station reading available.")
 
 
 def shipping_forecast(snapshot, shipping_day):
