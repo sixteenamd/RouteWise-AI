@@ -1,7 +1,7 @@
 """Offline geographic shipment map with optional, scoped public weather layers."""
 import gzip
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import hypot
 from urllib.parse import quote
 
@@ -87,7 +87,7 @@ def background_layers(boundaries, context, coordinates, focus):
                                     get_line_color=line, get_fill_color=fill,
                                     filled=fill is not None, stroked=True, line_width_min_pixels=weight))
     layers.append(pdk.Layer("TextLayer", id="state-labels", data=state_label_points(boundaries),
-                            get_position="position", get_text="name", get_size=1.7, size_max_pixels=2.4,
+                            get_position="position", get_text="name", get_size=9, size_min_pixels=8, size_max_pixels=10,
                             get_color=[116, 131, 113, 220], size_units="pixels", pickable=False))
     cities = context.get("cities", ())
     near = sorted(cities, key=lambda c: min(hypot(c["position"][0] - a[0], c["position"][1] - a[1])
@@ -98,7 +98,7 @@ def background_layers(boundaries, context, coordinates, focus):
                      city["position"][1] - taken["position"][1]) >= 1.5 for taken in labels):
             labels.append(city)
     layers.append(pdk.Layer("TextLayer", id="cities", data=labels, get_position="position", get_text="name",
-                            get_color=[62, 78, 86], get_size=2.1, size_max_pixels=3, get_text_anchor=pdk.types.String("start"),
+                            get_color=[62, 78, 86], get_size=11, size_min_pixels=10, size_max_pixels=12, get_text_anchor=pdk.types.String("start"),
                             get_pixel_offset=[4, -4], size_units="pixels", pickable=False))
     return layers
 
@@ -215,6 +215,8 @@ def render_shipment_map(shipment, endpoints, forecasts=None, option=None):
         if layer == "Radar":
             try:
                 png, when = cached_radar()
+                if datetime.now(timezone.utc) - when > timedelta(minutes=45):
+                    raise ValueError("NOAA radar frame has expired.")
                 st.caption(f"Observed NOAA radar · {when:%b %d, %H:%M UTC}. Colors show reflectivity intensity. "
                            "Radar does not show future conditions.")
                 layers.append(pdk.Layer("BitmapLayer", id="radar", bounds=RADAR_BOUNDS, image=png, opacity=.65))
@@ -266,7 +268,7 @@ def render_shipment_map(shipment, endpoints, forecasts=None, option=None):
             picks = event.selection.objects.get("endpoint-alerts", [])
             index = picks[0].get("properties", {}).get("alert_index") if picks else None
             alert_details(alert_rows, index if index in range(len(alert_rows)) else None)
-        st.caption("Teal pin · origin | Red pin · destination. The curved line illustrates geography; carrier routing is unknown.")
+        st.caption("Teal pin · origin | Red pin · destination. The curved line illustrates geography. Carrier routing is unknown.")
         st.markdown("Geography · [U.S. Census](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html)"
                     " · [Natural Earth](https://www.naturalearthdata.com/) · "
                     "Forecasts and warnings · [NWS](https://www.weather.gov/documentation/services-web-api)")

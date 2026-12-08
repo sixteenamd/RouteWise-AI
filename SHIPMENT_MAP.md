@@ -12,7 +12,7 @@ The map builds on Jensley03’s ZIP-area endpoints, compact markers, origin obse
 
 ## Data and behavior
 
-The background uses Census 2024 1:20m cartographic boundaries and Natural Earth cities, major highways, lakes, rivers and physical regions. Topography uses labeled geographic region geometry and subdued terrain tints. It has no street-level routing. Road segments show geographic context. The shipment arc connects Census ZIP-area reference points. [Census boundaries](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) · [Natural Earth terms](https://www.naturalearthdata.com/about/terms-of-use/)
+The background uses Census 2024 1:20m cartographic boundaries and Natural Earth cities, major highways, lakes, rivers and physical regions. Topography uses physical region geometry and subdued terrain tints. It has no street-level routing. Road segments show geographic context. The shipment arc connects Census ZIP-area reference points. [Census boundaries](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) · [Natural Earth terms](https://www.naturalearthdata.com/about/terms-of-use/)
 
 The temperature, precipitation, and wind layers use dated NWS endpoint forecasts. Pick a day in the selected service’s modeled arrival window to inspect forecast periods for that destination. The current origin station reading remains separately labeled. There are no intermediate predictions or carrier locations. [NWS API documentation](https://www.weather.gov/documentation/services-web-api)
 
