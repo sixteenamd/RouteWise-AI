@@ -75,7 +75,7 @@ def render_shipment_map(shipment, origin_state, destination_state):
                    "The straight line is illustrative and connects Census ZIP-area centers. It does not show the carrier’s route.")
 
     layers.append(pdk.Layer("IconLayer", data=markers, get_position="position", get_icon="icon",
-                            get_size=26, size_units="pixels", pickable=True))
+                            get_size=3, size_units="pixels", pickable=True))
     view = pdk.data_utils.compute_view([start, end])
     view.zoom = min(11, view.zoom - 1)
     st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_style="light",
