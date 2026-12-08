@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from src.education.deadline import UNKNOWN, assess_deadline
 from src.education.prediction import SOURCE
 from src.education.tracking import parse_time
 from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, WEATHER
@@ -44,11 +45,23 @@ def clean_record(row):
             raise ValueError
         normalized = {field: shipment[field] for field in ("mode", "priority", "origin_zip", "destination_zip")}
         normalized["shipping_date"] = date.fromisoformat(shipment["shipping_date"])
+        requested = date.fromisoformat(shipment["deliver_by"]) if shipment.get("deliver_by") else None
+        if requested is not None:
+            normalized["deliver_by"] = requested
         for field in ("weight", "length", "width", "height"):
             normalized[field] = number(shipment[field], 0.001, 1000)
         if validate_shipment(normalized, today=date.min):
             raise ValueError
         normalized["shipping_date"] = normalized["shipping_date"].isoformat()
+        arrival = row.get("modeled_arrival_window")
+        if arrival is not None:
+            if requested is None or not isinstance(arrival, (list, tuple)) or len(arrival) != 2:
+                raise ValueError
+            if assess_deadline(arrival, requested)[0] == UNKNOWN or day(arrival[0]) < normalized["shipping_date"]:
+                raise ValueError
+            arrival = [day(value) for value in arrival]
+        if requested:
+            normalized["deliver_by"] = requested.isoformat()
         model = row["model"]
         if not isinstance(model, str) or len(model) != 64 or any(ch not in "0123456789abcdef" for ch in model):
             raise ValueError
@@ -70,6 +83,7 @@ def clean_record(row):
             "price": number(row["price"], 0, 100_000) if row.get("price") is not None else None,
             "price_basis": basis, "actual_delivery": actual, "model": model, "source": SOURCE,
             "commitment_at": promise.isoformat() if promise else None,
+            **({"modeled_arrival_window": arrival} if arrival else {}),
         }
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         raise ValueError("Invalid shipment history record.") from None

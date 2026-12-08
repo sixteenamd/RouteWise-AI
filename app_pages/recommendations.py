@@ -24,6 +24,7 @@ st.title("Ask RouteWise")
 PROMPTS = (
     "Why did RouteWise recommend this carrier?",
     "Which carrier would be faster?",
+    "What is the cheapest option that meets my deadline?",
     "What happens if there is a snowstorm?",
     "What did I pay last time?",
     "Which carrier have I used most often?",
@@ -76,9 +77,11 @@ shipment = get_saved_shipment()
 quotes = get_saved_quotes()
 if shipment:
     icon = b64encode(MARK.read_bytes()).decode("ascii")
+    deadline = shipment.get("deliver_by")
+    requested = f" · Deliver by {deadline:%b %d, %Y}" if deadline else ""
     st.markdown(
         f'<div class="rw-context"><img alt="" src="data:image/png;base64,{icon}"><strong>Current shipment</strong>'
-        f'{shipment["origin_zip"]} → {shipment["destination_zip"]} · {shipment["weight"]:g} lb · {shipment["priority"]}</div>',
+        f'{shipment["origin_zip"]} → {shipment["destination_zip"]} · {shipment["weight"]:g} lb · {shipment["priority"]}{requested}</div>',
         unsafe_allow_html=True,
     )
 else:

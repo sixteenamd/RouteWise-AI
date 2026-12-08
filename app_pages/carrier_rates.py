@@ -4,7 +4,9 @@ import pandas as pd
 import streamlit as st
 
 from src.quote_parser import extract_quote
-from app_pages.premium_comparison import compare, decision_hero, render_carriers, render_preference, services_table
+from app_pages.premium_comparison import (
+    compare, decision_hero, render_carriers, render_deadline, render_preference, services_table,
+)
 from src.education.prediction import option_key
 from src.education.pricing import PRICE_NOTICE
 
@@ -93,13 +95,15 @@ if result and result["shipment"] == shipment:
     decision_hero(result, winner, reason, prices)
     st.caption(PRICE_NOTICE)
     render_preference(shipment, "carriers")
+    render_deadline(shipment, "carriers")
     selected = render_carriers(result, quotes, ranked, prices, winner, "carriers")
     result["selected"] = option_key(selected)
     with st.expander("Compare All Services"):
-        st.table(services_table(options, ranked, prices))
+        st.table(services_table(options, ranked, prices, shipment))
     st.page_link("app_pages/ml_predictions.py", label="Explore weather and save your choice",
                  icon=":material/arrow_forward:")
 else:
+    render_deadline(shipment, "carriers")
     st.caption("Analyze the shipment to see modeled recommendations. Manual comparison is available below.")
 
 with st.expander("Add an Actual Carrier Quote"):

@@ -10,8 +10,9 @@ import streamlit as st
 from app_pages.education_advisories import render_advisories, render_conditions
 from app_pages.education_history import viewer_history
 from app_pages.premium_comparison import (
-    compare, decision_hero, render_carriers, render_preference, service_text, services_table,
+    compare, decision_hero, render_carriers, render_deadline, render_preference, service_text, services_table,
 )
+from src.education.deadline import METHOD, arrival_window, deadline_note
 from src.education.geography import FIPS, resolve_state, states_for
 from src.education.prediction import (
     DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
@@ -152,16 +153,20 @@ def show_result(result):
         actions[3].page_link("app_pages/business_analytics.py", label="Business overview",
                              icon=":material/monitoring:", help="Spending, carrier usage, actual delivery and tracking")
     render_preference(shipment, "delivery")
+    render_deadline(shipment, "delivery")
     selected = render_carriers(result, quotes, ranked, quotes_by_service, winner, "delivery")
     result["selected"] = option_key(selected)
     with st.expander("Compare All Services"):
-        st.dataframe(services_table(options, ranked, quotes_by_service), hide_index=True)
+        st.dataframe(services_table(options, ranked, quotes_by_service, shipment), hide_index=True)
     render_conditions(shipment, result["origin"], result["destination"])
     render_advisories(result["origin"], result["destination"])
     weather, scenario_rows = render_weather_scenarios(selected)
     render_save(result, selected, weather, quotes_by_service)
     with st.expander("How RouteWise Calculates This"):
         st.write(SYNTHETIC_NOTICE)
+        if shipment.get("deliver_by"):
+            st.write(METHOD)
+            st.write("Weather forecasts may end before the requested date. The deadline remains valid.")
         st.write("Prices assume standard rectangular U.S. parcels and drop-off. Confirm carrier eligibility and "
                  "any applicable charges. Personal or Business mode does not establish address type or account rates.")
         st.markdown(f"[Official USPS zone information]({ZONE_TOOL})")
@@ -197,6 +202,11 @@ def show_result(result):
 def render_save(result, chosen, weather, quotes_by_service):
     st.subheader("Save a shipping decision")
     shipment = result["shipment"]
+    requested = shipment.get("deliver_by")
+    weather_window = arrival_window(shipment["shipping_date"], chosen["scenarios"][weather]["interval"])
+    if requested:
+        st.caption(f"Deliver by {requested:%b %d, %Y} · {weather} · "
+                   + deadline_note({"window": weather_window}, shipment))
     with st.form("rw_save_decision"):
         st.write(f"**{service_text(chosen)}** · {weather}")
         paid = st.number_input("Actual price paid (USD), if known", min_value=0.0, max_value=100000.0, value=None)
@@ -206,7 +216,9 @@ def render_save(result, chosen, weather, quotes_by_service):
         case = chosen["scenarios"][weather]
         try:
             viewer_history().save({
-                "shipment": shipment | {"shipping_date": shipment["shipping_date"].isoformat()},
+                "shipment": shipment | {"shipping_date": shipment["shipping_date"].isoformat(),
+                                        "deliver_by": requested.isoformat() if requested else None},
+                "modeled_arrival_window": weather_window if requested else None,
                 "origin_state": result["origin"], "destination_state": result["destination"],
                 "carrier": chosen["carrier"], "service": chosen["service"], "weather": weather,
                 "duration": case["days"], "delay_risk": case["delay_risk"],
