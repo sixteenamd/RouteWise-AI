@@ -19,6 +19,7 @@ from src.education.prediction import (
 )
 from src.education.precision_pricing import precise_estimate
 from src.education.pricing import PRICE_NOTICE, ZONE_TOOL, option_estimate, price_label
+from src.education.tracking import add_tracking
 from src.state import get_saved_quotes, get_saved_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
 from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, distance_miles
@@ -216,11 +217,18 @@ def render_save(result, chosen, weather, quotes_by_service):
     if saved:
         matched_price = quotes_by_service.get(option_key(chosen), (None, None))[1]
         case = chosen["scenarios"][weather]
+        estimate = option_estimate(chosen) or {}
+        central = estimate.get("central_cents")
+        original_price = ({"amount": matched_price, "basis": "User-entered quote"} if matched_price is not None else
+                          {"amount": central / 100, "basis": "Educational price estimate"} if central is not None else None)
         try:
-            viewer_history().save({
+            history = viewer_history()
+            identifier = history.save({
                 "shipment": shipment | {"shipping_date": shipment["shipping_date"].isoformat(),
                                         "deliver_by": requested.isoformat() if requested else None},
-                "modeled_arrival_window": weather_window if requested else None,
+                "modeled_arrival_window": weather_window,
+                "original_price_estimate": original_price,
+                "original_duration_interval": case["interval"],
                 "origin_state": result["origin"], "destination_state": result["destination"],
                 "carrier": chosen["carrier"], "service": chosen["service"], "weather": weather,
                 "duration": case["days"], "delay_risk": case["delay_risk"],
@@ -228,6 +236,8 @@ def render_save(result, chosen, weather, quotes_by_service):
                 "price_basis": "User-recorded payment" if paid is not None else "User-entered quote",
                 "source": SOURCE, "model": PUBLIC_MANIFEST_DIGEST,
             })
+            if history.demo:
+                add_tracking(history, "DEMOSUMMIT" + identifier.replace("-", "")[:12], chosen["carrier"], identifier)
             st.success("Saved. Open My Shipments to review it.")
         except (ValueError, OSError, sqlite3.Error):
             st.error("Shipment history could not be saved. Try again from this dashboard.")
