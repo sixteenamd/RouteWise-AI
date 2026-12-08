@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock
@@ -8,7 +8,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from src.carrier_quotes import ESTIMATE_TYPES, GUARANTEES, create_quote
-from src.education.advisories import fetch_forecast, shipping_forecast, weather_signals
+from src.education.advisories import active_items, fetch_forecast, fetch_observation, shipping_forecast, weather_signals
 from src.education.assistant import answer, offline_intent
 from src.education.prediction import cheapest_details, evaluate_shipment, option_key, price_matches, recommendation
 from src.education.pricing import price_label, retail_estimate
@@ -199,16 +199,29 @@ def test_public_bundle_renders_ranked_coverage_and_explains_its_sources(monkeypa
 
 def test_dashboard_shows_automatic_weather_on_the_first_submission(monkeypatch):
     point = tuple(census_points()["80202"])
-    mock = Mock(return_value=({}, {point: {"periods": [{
-        "date": date.today().isoformat(), "until": date.today().isoformat() + "T18:00:00-07:00",
-        "period": "Today", "summary": "Snow and strong winds", "precip": 80,
-        "temperature": 18, "unit": "F", "wind": "30 mph",
-    }], "source": "https://api.weather.gov/gridpoints/BOU/50,60/forecast", "retrieved": "2026-12-07T15:00:00Z"}}))
+    days = [date.today() + timedelta(days=offset) for offset in range(15)]
+    periods = [{"date": day.isoformat(), "until": f"{day}T18:00:00-07:00",
+                "period": "Daytime", "summary": "Patchy Fog", "precip": 80,
+                "temperature": 18, "unit": "F", "wind": "30 mph"} for day in days]
+    nights = [p | {"period": "Night", "summary": "Chance Snow", "detail": "Wind gusts as high as 45 mph.", "temperature": 28, "wind": "6 to 10 mph", "precip": 0}
+              for p in periods]
+    periods = [p for pair in zip(periods, nights) for p in pair]
+    mock = Mock(return_value=({}, {point: {"periods": periods,
+        "source": "https://api.weather.gov/gridpoints/BOU/50,60/forecast", "retrieved": "2026-12-07T15:00:00Z"}}))
     monkeypatch.setattr("app_pages.education_advisories.current_conditions", mock)
     app = AppTest.from_file(APP).run()
     next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
     assert not app.exception, app.exception
-    assert any("Snow and strong winds" in item.value for item in app.markdown)
+    result = app.session_state["education_result"]
+    first, last = next(option["window"] for option in result["options"] if option_key(option) == result["selected"])
+    rows = [row for row in app.expander if "Chance Snow" in row.label]
+    displayed = [row.label for row in rows]
+    for row in rows:
+        assert not row.proto.expanded
+        assert row.caption[0].value == "Average precipitation chance 40% · Temperature 23°F · Wind 19 mph"
+        assert "freezing" in row.caption[1].value
+    assert displayed == [f"{day} · Chance Snow · Winds up to 30 mph · Gusts up to 45 mph" for day in days if first <= str(day) <= last]
+    assert displayed
     assert any("Endpoint forecast unavailable" in item.value for item in app.info)
     assert any("Estimated shipping cost" == item.label for item in app.metric)
     mock.assert_called_once()
@@ -246,3 +259,36 @@ def test_companion_prompts_remain_grounded_and_actionable():
     assert offline_intent("Which carrier would be faster?") == "recommendation"
     assert offline_intent("What happens if there is a snowstorm?") == "snow"
     assert offline_intent("What did I pay last time?") == "cost"
+
+
+def test_recent_origin_station_and_expired_alerts():
+    now = datetime(2026, 12, 7, 15, tzinfo=timezone.utc)
+    stations = {"features": [{"properties": {"stationIdentifier": code}} for code in ("STALE", "RECENT")]}
+
+    def report(hour):
+        return {"properties": {"timestamp": f"2026-12-07T{hour:02}:00:00Z",
+                               "temperature": {"value": 5, "unitCode": "wmoUnit:degC"},
+                               "textDescription": "Light rain"}}
+
+    opener = Mock(side_effect=[BytesIO(json.dumps(item).encode()) for item in (stations, report(5), report(14))])
+    observation = fetch_observation((34.1, -118.1), opener=opener, now=now)
+    assert (observation["station"], observation["temp"]) == ("RECENT", 41)
+    assert active_items({"alerts": [{"expires": stamp} for stamp in (
+        "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z")]}, now=now) == [
+        {"expires": "2026-12-07T16:00:00Z"}]
+
+
+def test_dashboard_keeps_model_when_shipment_is_beyond_forecast(monkeypatch):
+    day = date.today().isoformat()
+    forecast = {"periods": [{"date": day, "until": day + "T18:00:00-07:00"}]}
+    origin, destination = (tuple(census_points()[zip_code]) for zip_code in ("90210", "80202"))
+    monkeypatch.setattr("app_pages.education_advisories.current_conditions",
+                        Mock(return_value=({}, {origin: forecast, destination: forecast})))
+    app = AppTest.from_file(APP).run()
+    app.date_input[0].set_value(date.today() + timedelta(days=14))
+    next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
+    assert not app.exception
+    assert any("shipping date is outside" in item.value for item in app.info)
+    assert any("arrival window is outside" in item.value for item in app.info)
+    assert app.get("deck_gl_json_chart")
+    assert len(app.metric) == 4
