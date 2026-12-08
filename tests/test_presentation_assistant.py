@@ -116,6 +116,7 @@ def test_ui_connection_requires_action_and_mocked_failure_keeps_local_guidance(m
     app.chat_input[0].set_value("How much did I spend on shipping last month?").run()
     assert len(calls) == 2 and not app.exception
     assert any(ai.UNAVAILABLE in item.value for item in app.caption)
+    assert any("timed out" in item.value and "30 seconds" in item.value for item in app.warning)
     assert "No recorded payments" in app.session_state["guidance_messages"][-1][1]
     app.run()
     assert len(calls) == 2
