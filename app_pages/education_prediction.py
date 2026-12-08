@@ -2,9 +2,11 @@
 
 import sqlite3
 from datetime import date
+from urllib.parse import quote
 
 import altair as alt
 import pandas as pd
+import pydeck as pdk
 import skops.io
 import streamlit as st
 
@@ -16,6 +18,7 @@ from src.education.prediction import (
     rank_options, service_name,
 )
 from src.education.pricing import price_label, retail_estimate
+from src.education.public_data import census_points
 from src.state import get_saved_quotes, get_saved_shipment, save_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
 from src.us_simulation.simulator import LOCATIONS, distance_miles
@@ -63,6 +66,46 @@ def resolve_locations(shipment):
                 confirmations[postal] = state
         locations.append(state)
     return locations
+
+
+def render_shipment_map(shipment):
+    st.subheader("Shipment overview")
+    origin, destination = shipment["origin_zip"], shipment["destination_zip"]
+    points = census_points()
+    missing = [code for code in dict.fromkeys((origin, destination)) if code not in points]
+    if missing:
+        st.caption(f"Map unavailable. No Census ZIP-area coordinates for {', '.join(missing)}.")
+        return
+
+    start, end = list(reversed(points[origin])), list(reversed(points[destination]))
+
+    def pin(position, label, color):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="72" height="104" viewBox="0 0 18 26">'
+               '<path d="M9 25C7 21 1 14 1 9a8 8 0 1 1 16 0c0 5-6 12-8 16Z" '
+               f'fill="{color}"/></svg>')
+        icon = {"url": "data:image/svg+xml," + quote(svg, safe=""), "width": 72, "height": 104,
+                "anchorX": 36, "anchorY": 100}
+        return {"position": position, "label": label, "icon": icon}
+
+    layers = []
+    if start == end:
+        markers = [pin(start, f"Origin {origin} · Destination {destination}", "#0f766e")]
+        st.caption(f"Origin {origin} and destination {destination} share a ZIP-area center.")
+    else:
+        markers = [pin(start, f"Origin · {origin}", "#0f766e"),
+                   pin(end, f"Destination · {destination}", "#c0392b")]
+        layers.append(pdk.Layer("LineLayer", data=[{"start": start, "end": end}],
+                                get_source_position="start", get_target_position="end",
+                                get_color=[71, 85, 105, 160], get_width=1))
+        st.caption(f"Origin {origin} (teal) → Destination {destination} (red). "
+                   "The line connects ZIP-area centers. The carrier’s route may vary.")
+
+    layers.append(pdk.Layer("IconLayer", data=markers, get_position="position", get_icon="icon",
+                            get_size=3, size_units="pixels", pickable=True))
+    view = pdk.data_utils.compute_view([start, end])
+    view.zoom = min(11, view.zoom - 1)
+    st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_style="light",
+                             tooltip={"text": "{label}"}), height=320)
 
 
 def render_retail_without_model(shipment):
@@ -172,6 +215,8 @@ def show_result(result):
         st.caption(f"The clear-weather figures show {service_name(*option_key(focus))}, the shortest modeled service.")
     st.caption(f"Modeled deadline for the displayed service · {focus['deadline']}")
 
+    render_shipment_map(shipment)
+
     st.subheader("Supported carrier services")
     ranks = {option_key(option): index for index, option in enumerate(ranked, 1)}
     st.dataframe([
@@ -200,7 +245,7 @@ def show_result(result):
                 st.markdown(f"[USPS published retail table]({estimate['source']})")
     else:
         st.caption("Published estimates are unavailable for these inputs. Check an official carrier calculator for a quote.")
-    render_conditions(shipment, result["origin"], result["destination"])
+    render_conditions(shipment, result["origin"], result["destination"], arrival_window=focus["window"])
     render_advisories(result["origin"], result["destination"])
 
     st.subheader("Weather scenarios")

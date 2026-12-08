@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock
@@ -198,16 +198,29 @@ def test_public_bundle_renders_ranked_coverage_and_explains_its_sources(monkeypa
 
 def test_dashboard_shows_automatic_weather_on_the_first_submission(monkeypatch):
     point = tuple(census_points()["80202"])
-    mock = Mock(return_value=({}, {point: {"periods": [{
-        "date": date.today().isoformat(), "until": date.today().isoformat() + "T18:00:00-07:00",
-        "period": "Today", "summary": "Snow and strong winds", "precip": 80,
-        "temperature": 18, "unit": "F", "wind": "30 mph",
-    }], "source": "https://api.weather.gov/gridpoints/BOU/50,60/forecast", "retrieved": "2026-12-07T15:00:00Z"}}))
+    days = [date.today() + timedelta(days=offset) for offset in range(15)]
+    periods = [{"date": day.isoformat(), "until": f"{day}T18:00:00-07:00",
+                "period": "Daytime", "summary": "Patchy Fog", "precip": 80,
+                "temperature": 18, "unit": "F", "wind": "30 mph"} for day in days]
+    nights = [p | {"period": "Night", "summary": "Chance Snow", "detail": "Wind gusts as high as 45 mph.", "temperature": 28, "wind": "6 to 10 mph", "precip": 0}
+              for p in periods]
+    periods = [p for pair in zip(periods, nights) for p in pair]
+    mock = Mock(return_value=({}, {point: {"periods": periods,
+        "source": "https://api.weather.gov/gridpoints/BOU/50,60/forecast", "retrieved": "2026-12-07T15:00:00Z"}}))
     monkeypatch.setattr("app_pages.education_advisories.current_conditions", mock)
     app = AppTest.from_file(APP).run()
     next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
     assert not app.exception, app.exception
-    assert any("Snow and strong winds" in item.value for item in app.markdown)
+    result = app.session_state["education_result"]
+    first, last = next(option["window"] for option in result["options"] if option_key(option) == result["selected"])
+    rows = [row for row in app.expander if "Chance Snow" in row.label]
+    displayed = [row.label for row in rows]
+    for row in rows:
+        assert not row.proto.expanded
+        assert row.caption[0].value == "Average precipitation chance 40% · Temperature 23°F · Wind 19 mph"
+        assert "freezing" in row.caption[1].value
+    assert displayed == [f"{day} · Chance Snow · Winds up to 30 mph · Gusts up to 45 mph" for day in days if first <= str(day) <= last]
+    assert displayed
     assert any("Endpoint forecast unavailable" in item.value for item in app.info)
     assert any("Published retail estimate" == item.label for item in app.metric)
     mock.assert_called_once()
