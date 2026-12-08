@@ -118,7 +118,7 @@ def render_conditions(shipment, origin, destination):
                 if arrival_window:
                     st.caption(f"{service_name(*option_key(option))} · Modeled arrival {arrival_window[0]} to {arrival_window[1]}")
             if periods:
-                show_forecast(periods, forecast, arrival_window if not at_origin else None)
+                show_forecast(periods, forecast, point, arrival_window if not at_origin else None)
             elif not at_origin and not arrival_window:
                 st.info("An arrival window is needed for the destination forecast.")
             elif forecast.get("periods"):
@@ -155,10 +155,9 @@ def show_observation(observation):
         reading.insert(0, f"{observation['temp']}°F")
     st.write("Latest observation · " + " · ".join(filter(None, reading)))
     st.caption(f"{observation['station']} · {observation['observed']:%b %d, %H:%M %Z}")
-    st.markdown(f"[NWS station observation]({observation['source']})")
 
 
-def show_forecast(periods, forecast, arrival_window):
+def show_forecast(periods, forecast, point, arrival_window):
     period = periods[0]
     temperature = (f"{period['temperature']}°{period['unit']}"
                    if period['unit'] and period['temperature'] is not None else "Temperature unknown")
@@ -168,7 +167,10 @@ def show_forecast(periods, forecast, arrival_window):
                 unsafe_allow_html=True)
     st.caption(period_detail(period))
     refreshed = timestamp(forecast["retrieved"]).strftime("%b %d, %H:%M %Z")
-    st.markdown(f"First available period · {period['date']} · Retrieved {refreshed} · [NWS]({forecast['source']})")
+    st.caption(f"First available period · {period['date']} · Retrieved {refreshed}")
+    lat, lon = point
+    public_url = f"https://forecast.weather.gov/MapClick.php?lat={lat:.3f}&lon={lon:.3f}"
+    st.markdown(f"[View the full local forecast on weather.gov]({public_url})")
     if arrival_window:
         if periods[0]["date"] > arrival_window[0] or periods[-1]["date"] < arrival_window[-1]:
             st.caption("NWS currently covers only part of the estimated arrival window.")
