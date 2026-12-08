@@ -70,8 +70,9 @@ def test_history_demo_shows_metrics_and_new_shipment_and_resets():
     app.switch_page("app_pages/shipment_input.py").run()
     app.date_input[1].set_value(date.today())
     next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
+    app.switch_page("app_pages/ml_predictions.py").run()
     next(button for button in app.button if button.label == "Save shipment decision").click().run()
-    assert not app.exception
+    assert not app.exception and app.success
     app.switch_page("app_pages/business_analytics.py").run()
     assert len(app.session_state["summit_history"].records()) == 249
     next(button for button in app.button if button.label == "Reset Demo History").click().run()
