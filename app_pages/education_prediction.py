@@ -1,7 +1,6 @@
 """Automatic educational shipment dashboard using the pinned model bundle."""
 
 import sqlite3
-from datetime import date
 from urllib.parse import quote
 
 import altair as alt
@@ -12,45 +11,18 @@ import streamlit as st
 
 from app_pages.education_advisories import render_advisories, render_conditions
 from app_pages.education_history import viewer_history
+from app_pages.premium_comparison import (
+    compare, decision_hero, render_carriers, render_preference, service_text, services_table,
+)
 from src.education.geography import FIPS, resolve_state, states_for
 from src.education.prediction import (
-    DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, cheapest_details, evaluate_shipment, option_key, price_matches,
-    rank_options, service_name,
+    DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
 )
 from src.education.pricing import price_label, retail_estimate
 from src.education.public_data import census_points
-from src.state import get_saved_quotes, get_saved_shipment, save_shipment, shipment_summary
+from src.state import get_saved_quotes, get_saved_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
 from src.us_simulation.simulator import LOCATIONS, distance_miles
-from src.validation import SHIPPING_PRIORITIES
-
-METRIC_STYLE = """
-<style>
-.st-key-decision_metrics [data-testid="stMetric"] {
-    background: #FFFFFF;
-    color: #172B45;
-}
-.st-key-decision_metrics [data-testid="stMetricValue"] {
-    color: #172B45;
-    font-size: clamp(1.35rem, 1.8vw, 1.65rem);
-}
-.st-key-decision_metrics [data-testid="stMetricValue"],
-.st-key-decision_metrics [data-testid="stMetricValue"] * {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    overflow: visible;
-    text-overflow: clip;
-}
-</style>
-"""
-
-
-def arrival_label(window):
-    start, end = map(date.fromisoformat, window)
-    if (start.year, start.month) == (end.year, end.month):
-        return f"{start:%b} {start.day}–{end.day}, {start.year}"
-    return f"{start:%b} {start.day}, {start.year} – {end:%b} {end.day}, {end.year}"
-
 
 def resolve_locations(shipment):
     confirmations = st.session_state.setdefault("education_zip_confirmations", {})
@@ -123,23 +95,20 @@ def render_retail_without_model(shipment):
 
 def render():
     st.title("Delivery Dashboard")
-    st.warning(SYNTHETIC_NOTICE)
-    a, b, c = st.columns(3)
-    a.page_link("app_pages/shipment_input.py", label="Edit shipment")
-    b.page_link("app_pages/carrier_rates.py", label="Compare carriers")
-    c.page_link("app_pages/recommendations.py", label="Ask RouteWise")
     shipment = get_saved_shipment()
     if not shipment:
         st.info("Enter a shipment in Shipment Planner to see results.")
+        st.page_link("app_pages/shipment_input.py", label="Open Shipment Planner", icon=":material/inventory_2:")
         return
-    with st.expander("Shipment details"):
+    top = st.container()
+    details = st.expander("Shipment details")
+    with details:
         st.code(shipment_summary(shipment), language=None)
+        st.page_link("app_pages/shipment_input.py", label="Edit shipment")
     origin, destination = resolve_locations(shipment)
     if origin is None or destination is None:
         st.info("Confirm the state for the unresolved ZIP once to continue. A Census ZIP area is not address verification.")
         return
-    st.caption(f"{shipment['origin_zip']} ({origin}) → {shipment['destination_zip']} ({destination})"
-               f" · {shipment['weight']:g} lb · ships {shipment['shipping_date']}")
     if origin not in LOCATIONS or destination not in LOCATIONS:
         st.info("One or both states are outside the synthetic model’s coverage. Manual carrier quotes are still available.")
         render_retail_without_model(shipment)
@@ -149,8 +118,9 @@ def render():
     if not saved or (saved["shipment"], saved["origin"], saved["destination"]) != (shipment, origin, destination):
         st.session_state.pop("education_result", None)
         try:
-            models, report = st.cache_resource(load_public_simulation)()
-            options = evaluate_shipment(models, shipment, origin, destination)
+            with st.spinner("Analyzing carrier services and weather scenarios…"):
+                models, report = st.cache_resource(load_public_simulation)()
+                options = evaluate_shipment(models, shipment, origin, destination)
         except (ValueError, OSError, KeyError, OverflowError, skops.io.exceptions.UntrustedTypesFoundException) as error:
             st.error(str(error) if isinstance(error, ValueError) else "The educational model is unavailable.")
             render_retail_without_model(shipment)
@@ -162,75 +132,72 @@ def render():
         }
         st.session_state["education_result"] = saved
 
-    show_result(saved)
+    # Reserve the first result position for the recommendation, above shipment details.
+    with top:
+        show_result(saved)
+
+
+def render_weather_scenarios(service):
+    st.subheader("Explore modeled weather")
+    st.caption(f"{service_text(service)} · Compare each scenario with clear conditions.")
+    metric, scenario = st.columns([1, 1])
+    measure = metric.radio("Chart measure", ("Delivery Time", "Delay Risk"), horizontal=True, key="rw_weather_measure")
+    selected_weather = scenario.selectbox("Weather scenario", DASHBOARD_WEATHER, key="rw_weather_scenario")
+    baseline = service["normal"]
+    rows = pd.DataFrame([
+        {
+            "Scenario": name, "Days": case["days"], "Risk (%)": case["delay_risk"] * 100,
+            "Extra days": case["days"] - baseline["days"],
+            "Risk change (pp)": (case["delay_risk"] - baseline["delay_risk"]) * 100,
+        }
+        for name, case in service["scenarios"].items()
+    ])
+    duration = measure == "Delivery Time"
+    field = "Days" if duration else "Risk (%)"
+    x = alt.X(f"{field}:Q", title="Modeled delivery days" if duration else "Synthetic deadline-miss risk (%)",
+              scale=alt.Scale(zero=True) if duration else alt.Scale(domain=[0, 100]))
+    chart = alt.Chart(rows).mark_bar(cornerRadiusEnd=6, height=18).encode(
+        y=alt.Y("Scenario:N", sort=list(DASHBOARD_WEATHER), title=None,
+                axis=alt.Axis(labelLimit=165, labelPadding=8)),
+        x=x,
+        color=alt.Color("Scenario:N", scale=alt.Scale(
+            domain=list(DASHBOARD_WEATHER),
+            range=["#18776a", "#3067ae", "#6554a3", "#137786", "#aa5b14"],
+        ), legend=None),
+        opacity=alt.condition(alt.datum.Scenario == selected_weather, alt.value(1), alt.value(.62)),
+        tooltip=["Scenario:N", alt.Tooltip("Days:Q", title="Modeled days", format=".2f"),
+                 alt.Tooltip("Risk (%):Q", title="Modeled risk (%)", format=".1f"),
+                 alt.Tooltip("Extra days:Q", format="+.2f"), alt.Tooltip("Risk change (pp):Q", format="+.1f")],
+    ).properties(height=188, description="Synthetic modeled delivery results by weather scenario.")
+    st.altair_chart(chart)
+    case = service["scenarios"][selected_weather]
+    with st.container(border=True):
+        st.write(f"**{selected_weather}** · {case['days']:.1f} modeled days · {case['delay_risk']:.1%} synthetic deadline-miss risk")
+        st.caption(f"Change from clear · {case['days'] - baseline['days']:+.1f} days · "
+                   f"{100 * (case['delay_risk'] - baseline['delay_risk']):+.1f} percentage points")
+    return selected_weather, rows
 
 
 def show_result(result):
     shipment, options = result["shipment"], result["options"]
     quotes = get_saved_quotes()
-    st.session_state.setdefault("education_comparison_priority", shipment["priority"])
-    priority = st.selectbox("Compare by", SHIPPING_PRIORITIES, key="education_comparison_priority")
-    if priority != shipment["priority"]:
-        shipment = shipment | {"priority": priority}
-        save_shipment(shipment)
-        result["shipment"] = shipment
-    ranked, reason = rank_options(options, quotes, shipment, result["speed"])
+    ranked, reason, quotes_by_service = compare(result, quotes)
     winner = next(iter(ranked), None)
-    if winner:
-        result["selected"] = option_key(winner)
-    else:
-        result["selected"] = option_key(min(options, key=lambda item: item["normal"]["days"]))
-    focus = next(option for option in options if option_key(option) == result["selected"])
-    baseline = focus["normal"]
-    low, high = baseline["interval"]
-    quotes_by_service = price_matches(options, quotes, shipment)
-    selected_quote = quotes_by_service.get(option_key(focus)) if winner else None
-    selected_price = focus.get("retail") if winner else None
-    recommendation_label = "Recommended modeled service"
-    if priority == "Cheapest" and winner:
-        recommendation_label = "Comparable entered quotes" if selected_quote else "USPS retail comparison"
-    if not winner:
-        price_metric = ("Price comparison", "See prices by source")
-    elif selected_quote:
-        price_metric = ("Entered quote total", f"${selected_quote[1]:.2f}")
-    else:
-        price_metric = ("Published retail estimate", price_label(selected_price))
-    st.markdown(METRIC_STYLE, unsafe_allow_html=True)
-    metrics = (
-        (recommendation_label, service_name(*option_key(winner)) if winner else "No overall cheapest"),
-        price_metric,
-        ("Clear-weather duration", f"{baseline['days']:.1f} days"),
-        ("Synthetic deadline-miss risk", f"{baseline['delay_risk']:.1%}"),
-        ("Illustrative arrival window", arrival_label(focus["window"])),
-        ("Nominal simulation interval", f"{low:.1f}–{high:.1f} days"),
-    )
-    with st.container(key="decision_metrics"):
-        for column, (label, value) in zip(st.columns(3) + st.columns(3), metrics):
-            column.metric(label, value, border=True)
-    st.write(reason)
-    if priority == "Cheapest":
-        for detail in cheapest_details(options, quotes, shipment, result["speed"]):
-            st.text(detail)
-    if not winner:
-        st.caption(f"The clear-weather figures show {service_name(*option_key(focus))}, the shortest modeled service.")
-    st.caption(f"Modeled deadline for the displayed service · {focus['deadline']}")
-
+    decision_hero(result, winner, reason, quotes_by_service)
+    st.warning(SYNTHETIC_NOTICE)
     render_shipment_map(shipment)
-
-    st.subheader("Supported carrier services")
-    ranks = {option_key(option): index for index, option in enumerate(ranked, 1)}
-    st.dataframe([
-        {
-            "Rank": str(ranks[option_key(option)]) if option_key(option) in ranks else "—",
-            "Service": service_name(*option_key(option)),
-            "Clear (days)": round(option["normal"]["days"], 1),
-            "Synthetic deadline risk": f"{option['normal']['delay_risk']:.1%}",
-            "USPS retail estimate": price_label(option.get("retail")),
-            "Eligible entered quote": f"${quotes_by_service[option_key(option)][1]:.2f}"
-            if option_key(option) in quotes_by_service else "Unknown",
-        }
-        for option in sorted(options, key=lambda option: ranks.get(option_key(option), len(options) + 1))
-    ], hide_index=True)
+    actions = st.columns(4) if shipment["mode"] == "Business" else st.columns(3)
+    actions[0].page_link("app_pages/recommendations.py", label="Ask RouteWise", icon=":material/forum:")
+    actions[1].page_link("app_pages/carrier_rates.py", label="Carrier quotes", icon=":material/compare_arrows:")
+    actions[2].page_link("app_pages/shipment_input.py", label="Edit shipment", icon=":material/edit:")
+    if shipment["mode"] == "Business":
+        actions[3].page_link("app_pages/business_analytics.py", label="Business overview",
+                             icon=":material/monitoring:", help="Spending, carrier usage, actual delivery and tracking")
+    render_preference(shipment, "delivery")
+    selected = render_carriers(result, quotes, ranked, quotes_by_service, winner, "delivery")
+    result["selected"] = option_key(selected)
+    with st.expander("Compare All Services"):
+        st.dataframe(services_table(options, ranked, quotes_by_service), hide_index=True)
     retail = [option for option in options if option.get("retail")]
     if retail:
         with st.expander("How retail estimates were calculated"):
@@ -239,66 +206,45 @@ def show_result(result):
                      "Optional services and special handling are excluded.")
             for option in retail:
                 estimate = option["retail"]
-                st.write(f"{service_name(*option_key(option))} · {price_label(estimate)} · "
+                st.write(f"{service_text(option)} · {price_label(estimate)} · "
                          f"{estimate['bracket']} {estimate['unit']} billed bracket · "
                          f"${estimate['fee_cents'] / 100:.2f} size fees · worksheet dated {estimate['revision']}")
                 st.markdown(f"[USPS published retail table]({estimate['source']})")
-    else:
-        st.caption("Published estimates are unavailable for these inputs. Check an official carrier calculator for a quote.")
-    render_conditions(shipment, result["origin"], result["destination"], arrival_window=focus["window"])
+    render_conditions(shipment, result["origin"], result["destination"], arrival_window=selected["window"])
     render_advisories(result["origin"], result["destination"])
-
-    st.subheader("Weather scenarios")
-    displayed = st.selectbox("Service to explore", options, index=options.index(focus),
-                             format_func=lambda item: service_name(*option_key(item)))
-    rows = pd.DataFrame([
-        {
-            "Scenario": name, "Days": case["days"], "Risk (%)": case["delay_risk"] * 100,
-            "Extra days": case["days"] - displayed["normal"]["days"],
-            "Risk change (pp)": (case["delay_risk"] - displayed["normal"]["delay_risk"]) * 100,
-        }
-        for name, case in displayed["scenarios"].items()
-    ])
-    for col, measure in zip(st.columns(2), ("Days", "Risk (%)")):
-        chart = alt.Chart(rows).mark_bar(cornerRadiusEnd=5).encode(
-            y=alt.Y("Scenario:N", sort=list(DASHBOARD_WEATHER), title=None),
-            x=alt.X(f"{measure}:Q", title="Modeled days" if measure == "Days" else "Synthetic deadline risk (%)"),
-            color=alt.Color("Scenario:N", scale=alt.Scale(
-                domain=list(DASHBOARD_WEATHER), range=["#0F766E", "#2563EB", "#6554B7", "#167D91", "#B45309"],
-            ), legend=None),
-            tooltip=["Scenario:N", alt.Tooltip("Days:Q", format=".2f"), alt.Tooltip("Risk (%):Q", format=".1f"),
-                     alt.Tooltip("Extra days:Q", format="+.2f"), alt.Tooltip("Risk change (pp):Q", format="+.1f")],
-        ).properties(height=180)
-        col.altair_chart(chart)
-    st.dataframe(rows.round(2), hide_index=True)
-
-    with st.expander("Model assumptions"):
+    weather, scenario_rows = render_weather_scenarios(selected)
+    render_save(result, selected, weather, quotes_by_service)
+    with st.expander("How Predictions Work"):
         st.write(
             f"The model uses a {distance_miles(result['origin'], result['destination']):,.0f}-mile state reference "
             "distance, packed weight and dimensions, simulated calendars, service categories, and weather assumptions. "
-            "Each risk is conditional on simulated delivery and that service’s own modeled deadline. Real alerts do "
-            "not change the model automatically."
+            "Each risk is conditional on simulated delivery and that service’s own modeled deadline."
         )
+        probability = selected["scenarios"][weather]
+        low, high = probability["interval"]
+        st.write(f"{service_text(selected)} · {weather} · {low:.1f}–{high:.1f} nominal interval (days) · "
+                 f"Modeled deadline {selected['deadline']}.")
         st.markdown("[Public-data sources, assumptions and synthetic evaluation]"
                     "(https://github.com/sixteenamd/RouteWise-AI/blob/main/PUBLIC_SHIPPING_DATA.md)")
-        duration = result["evaluation"]["duration"]
-        delay = result["evaluation"]["delay"]
-        st.write(f"2025 synthetic holdout · {duration['holdout']['mae_days']:.2f} days MAE · "
-                 f"{duration['holdout']['interval_holdout_coverage']:.1%} interval coverage · "
-                 f"{delay['holdout']['brier']:.3f} Brier score.")
-        st.write(f"Synthetic stress test · {duration['stress']['mae_days']:.2f} days MAE · "
-                 f"{duration['stress']['interval_holdout_coverage']:.1%} interval coverage · "
-                 f"{delay['stress']['brier']:.3f} Brier score. Disruption makes the nominal interval less reliable.")
-        st.table([
-            {"Service": service_name(*option_key(item)), "Historical simulation proxy": item["proxy_date"]}
-            for item in options
-        ])
+        duration, delay = result["evaluation"]["duration"], result["evaluation"]["delay"]
+        for label, segment in (("2025 synthetic holdout", "holdout"), ("Synthetic stress test", "stress")):
+            st.write(f"{label} · {duration[segment]['mae_days']:.2f} days MAE · "
+                     f"{duration[segment]['interval_holdout_coverage']:.1%} interval coverage · "
+                     f"{delay[segment]['brier']:.3f} Brier score.")
+        st.caption("Disruption makes the nominal interval less reliable.")
+        st.dataframe(scenario_rows.round(2), hide_index=True)
+        st.table([{"Service": service_text(item), "Historical simulation proxy": item["proxy_date"]}
+                  for item in options])
+
+
+def render_save(result, chosen, weather, quotes_by_service):
     st.subheader("Save a shipping decision")
-    chosen = st.selectbox("Service to save", options, index=options.index(focus),
-                          format_func=lambda item: service_name(*option_key(item)))
-    weather = st.selectbox("Scenario to save", DASHBOARD_WEATHER)
-    paid = st.number_input("Actual price paid (USD), if known", min_value=0.0, max_value=100000.0, value=None)
-    if st.button("Save shipment decision", type="primary"):
+    shipment = result["shipment"]
+    with st.form("rw_save_decision"):
+        st.write(f"**{service_text(chosen)}** · {weather}")
+        paid = st.number_input("Actual price paid (USD), if known", min_value=0.0, max_value=100000.0, value=None)
+        saved = st.form_submit_button("Save shipment decision", type="primary", icon=":material/bookmark:")
+    if saved:
         matched_price = quotes_by_service.get(option_key(chosen), (None, None))[1]
         case = chosen["scenarios"][weather]
         try:
@@ -313,5 +259,5 @@ def show_result(result):
             })
             st.success("Saved. Open My Shipments to review it.")
         except (ValueError, OSError, sqlite3.Error):
-            st.error("Shipment history could not be saved.")
-    st.page_link("app_pages/business_analytics.py", label="Open My Shipments")
+            st.error("Shipment history could not be saved. Try again from this dashboard.")
+    st.page_link("app_pages/business_analytics.py", label="Open My Shipments", icon=":material/history:")

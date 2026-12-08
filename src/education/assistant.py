@@ -43,7 +43,7 @@ def offline_intent(text, prior=None):
     ):
         return "usps"
     scenario = weather_scenario(question)
-    if scenario and any(word in question for word in ("change", "prediction", "what if", "impact",
+    if scenario and any(word in question for word in ("change", "prediction", "what if", "happens if", "impact",
                                                        "modeled", "synthetic", "scenario")):
         return "snow" if scenario == "Snowstorm" else "weather_scenario"
     if any(word in question for word in ("alert", "weather", "storm", "disruption", "closure")):
@@ -64,14 +64,16 @@ def offline_intent(text, prior=None):
         word in question for word in ("estimate", "calculate", "source", "published", "table")
     ):
         return "pricing"
-    if any(term in question for term in ("recommend", "best carrier", "cheapest")):
+    if any(term in question for term in ("recommend", "best carrier", "cheapest", "fastest")) or (
+        "carrier" in question and "faster" in question
+    ):
         return "recommendation"
     if any(word in question for word in ("probability", "modeled", "predict", "late", "deadline")):
         return "prediction"
-    if any(word in question for word in ("similar", "same size", "this size", "last time")):
-        return "similar"
     if any(word in question for word in ("did i pay", "did i spend", "recorded cost", "paid")):
         return "cost"
+    if any(word in question for word in ("similar", "same size", "this size", "last time")):
+        return "similar"
     if any(word in question for word in ("history", "previous", "prior shipment")):
         return "history"
     return prior if prior in INTENTS and len(question.split()) <= 3 else "general"
@@ -161,8 +163,11 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
             return None if intent == "recommendation" else "Select Analyze My Shipment in Shipment Planner first."
         options = result["options"]
         if intent == "recommendation":
-            if "cheapest" in question.casefold():
+            wording = question.casefold()
+            if "cheapest" in wording:
                 shipment = shipment | {"priority": "Cheapest"}
+            elif "fastest" in wording or "faster" in wording:
+                shipment = shipment | {"priority": "Fastest"}
             winner, explanation = recommendation(options, quotes, shipment, result["speed"])
             label = f"{service_name(winner['carrier'], winner['service'])}. " if winner else ""
             lines = [f"Educational comparison. {label}{explanation}"]

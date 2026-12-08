@@ -1,7 +1,10 @@
+from html import escape
+
 import streamlit as st
 
 from src.education.advisories import (
-    USPS_SOURCE, active_items, daily_destination_forecast, fetch_alerts, fetch_forecast, fetch_observation, fresh, shipping_forecast, weather_signals,
+    USPS_SOURCE, active_items, daily_destination_forecast, fetch_alerts, fetch_forecast, fetch_observation, fresh,
+    shipping_forecast, timestamp, weather_signals,
 )
 from src.education.geography import states_for
 from src.education.public_data import census_points
@@ -105,7 +108,7 @@ def render_conditions(shipment, origin, destination, arrival_window=None):
             arrival_dates = first if first == last else f"{first} to {last}"
             periods = [p for p in (forecast or {}).get("periods", []) if first <= p["date"] <= last]
         advisory = active_items(snapshot) if snapshot else []
-        with column.container(border=True):
+        with column.container(border=True, key=f"rw_panel_forecast_{side}"):
             st.markdown(f"**{heading} · {state}**")
             if arrival_dates:
                 st.caption(f"Estimated arrival window · {arrival_dates}")
@@ -116,7 +119,9 @@ def render_conditions(shipment, origin, destination, arrival_window=None):
                     reading.append(f"{observation['temp']}°F")
                 if observation["summary"]:
                     reading.append(observation["summary"])
-                st.write("Latest observation · " + " · ".join(reading))
+                icon = forecast_icon(observation["summary"])
+                st.markdown(f'<div class="rw-forecast"><span class="rw-weather-icon" aria-hidden="true">{icon}</span>'
+                            f'<div>Latest observation · {escape(" · ".join(reading))}</div></div>', unsafe_allow_html=True)
                 observed = observation["observed"]
                 st.caption(f"{observation['station']} · {observed:%b %d, %H:%M %Z}")
             elif at_origin:
@@ -144,7 +149,8 @@ def render_conditions(shipment, origin, destination, arrival_window=None):
                     st.caption(f"Departure forecast for {ship_day}")
                 elif periods[0]["date"] > first or periods[-1]["date"] < last:
                     st.caption("NWS currently covers only part of the estimated arrival window.")
-                st.caption(f"NWS forecast retrieved {forecast['retrieved']}")
+                refreshed = timestamp(forecast["retrieved"]).strftime("%b %d, %H:%M %Z")
+                st.caption(f"NWS forecast updated {refreshed}")
                 lat, lon = point
                 public_url = f"https://forecast.weather.gov/MapClick.php?lat={lat:.3f}&lon={lon:.3f}"
                 st.markdown(f"[View the full local forecast on weather.gov]({public_url})")
@@ -156,14 +162,10 @@ def render_conditions(shipment, origin, destination, arrival_window=None):
                 st.info("The shipping date is outside the available forecast. Historical seasonality remains in the simulation.")
             else:
                 st.info("Endpoint forecast unavailable.")
-            if snapshot:
-                st.caption(f"NWS statewide alerts · retrieved {snapshot['retrieved']}")
-                if advisory:
-                    with st.expander(f"View statewide alerts ({len(advisory)} shown)"):
-                        for alert in advisory:
-                            st.warning(f"{alert['event']} · {alert['area']}")
-                else:
-                    st.write("No active alerts returned for this state.")
+            if advisory:
+                st.caption(f"{len(advisory)} statewide alerts shown in Current shipping conditions.")
+            elif snapshot:
+                st.caption("NWS returned no active statewide alerts.")
             else:
                 st.caption("Statewide alerts unavailable.")
         context.append({"side": side, "state": state, "periods": periods,
@@ -171,3 +173,17 @@ def render_conditions(shipment, origin, destination, arrival_window=None):
                         "alert_snapshot": snapshot})
     st.session_state["education_conditions"] = {"shipment": shipment.copy(), "endpoints": context}
     st.session_state["education_alerts"] = alerts
+
+
+
+def forecast_icon(summary):
+    text = summary.casefold()
+    if any(word in text for word in ("snow", "blizzard", "flurr")):
+        return "❄"
+    if any(word in text for word in ("rain", "shower", "storm")):
+        return "☂"
+    if "wind" in text:
+        return "≋"
+    if "cloud" in text or "fog" in text:
+        return "☁"
+    return "☀" if "sun" in text or "clear" in text else "◌"

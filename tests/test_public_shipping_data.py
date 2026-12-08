@@ -26,9 +26,10 @@ SHIPMENT = {
 
 def entered_quote(carrier, service, amount, shipment=SHIPMENT, **conditions):
     tender = {"tender": "Drop-off", "destination_type": "Residential"} | conditions
+    ship_date = shipment["shipping_date"]
     return create_quote(
         carrier=carrier, service=service, total_text=amount, complete_total=True,
-        shipping_date=shipment["shipping_date"], obtained=date.today(), guarantee=GUARANTEES[0],
+        shipping_date=ship_date, obtained=ship_date, today=ship_date, guarantee=GUARANTEES[0],
         estimate_type=ESTIMATE_TYPES[0], shipment=shipment, package_confirmed=True, pricing_tier="Retail",
         discounts="None", surcharges="None", **tender,
     )
@@ -98,7 +99,7 @@ def test_mixed_cheapest_evidence_is_visible_on_both_pages_and_in_the_assistant(m
         ("Balanced", "price was excluded"),
         ("Cheapest", "No overall Cheapest recommendation"),
     ):
-        app.selectbox(key="education_comparison_priority").set_value(preference).run()
+        app.radio(key="rw_priority_delivery").set_value(preference).run()
         assert any(reason in item.value for item in app.markdown)
     assert not app.exception
     assert any(metric.value == "No overall cheapest" for metric in app.metric)
@@ -222,5 +223,39 @@ def test_dashboard_shows_automatic_weather_on_the_first_submission(monkeypatch):
     assert displayed == [f"{day} · Chance Snow · Winds up to 30 mph · Gusts up to 45 mph" for day in days if first <= str(day) <= last]
     assert displayed
     assert any("Endpoint forecast unavailable" in item.value for item in app.info)
-    assert any("Published retail estimate" == item.label for item in app.metric)
+    assert any("Estimated shipping cost" == item.label for item in app.metric)
     mock.assert_called_once()
+
+
+def test_exploring_a_carrier_and_weather_saves_the_selected_model_result():
+    app = AppTest.from_file(APP).run()
+    app.radio[0].set_value("Business")
+    next(button for button in app.button if button.label == "Analyze My Shipment").click().run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    assert any(item.proto.label == "Business overview" for item in app.get("page_link"))
+    original = dict(app.session_state["shipment"])
+    app.button(key="rw_delivery_USPS").click().run()
+    app.radio(key="rw_service_delivery_USPS").set_value(("USPS", "GROUND_ADVANTAGE")).run()
+    app.radio(key="rw_weather_measure").set_value("Delay Risk").run()
+    app.selectbox(key="rw_weather_scenario").set_value("Snowstorm").run()
+    assert not app.exception
+    assert len(app.get("vega_lite_chart")) == 1
+    assert any("Snowstorm" in element.value and "modeled days" in element.value for element in app.markdown)
+    next(button for button in app.button if button.label == "Save shipment decision").click().run()
+    history = app.session_state["education_ephemeral_history"].records()
+    assert len(history) == 1 and history[0]["service"] == "GROUND_ADVANTAGE"
+    assert history[0]["weather"] == "Snowstorm" and history[0]["price"] is None
+    assert app.session_state["shipment"] == original
+    options = app.session_state["education_result"]["options"]
+    profile = next(option for option in options if option_key(option) == ("USPS", "GROUND_ADVANTAGE"))
+    assert history[0]["duration"] == pytest.approx(profile["scenarios"]["Snowstorm"]["days"])
+
+
+def test_companion_prompts_remain_grounded_and_actionable():
+    app = AppTest.from_file(APP).run().switch_page("app_pages/recommendations.py").run()
+    next(button for button in app.button if button.label == "Are there any USPS delays?").click().run()
+    assert not app.exception
+    assert "status has not been checked" in app.session_state["guidance_messages"][-1][1]
+    assert offline_intent("Which carrier would be faster?") == "recommendation"
+    assert offline_intent("What happens if there is a snowstorm?") == "snow"
+    assert offline_intent("What did I pay last time?") == "cost"
