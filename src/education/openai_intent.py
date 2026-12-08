@@ -1,18 +1,58 @@
 """Bounded OpenAI Responses requests for the read-only shipping assistant."""
 
 import json
-import sqlite3
 import re
+import sqlite3
+import ssl
 import time
-from dataclasses import dataclass, field
 from contextlib import closing
-from urllib.error import HTTPError
+from dataclasses import dataclass, field
+from http.client import HTTPException
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from src.education.assistant import HISTORY_INTENTS, INTENTS
 
 MODEL = "gpt-4.1-mini"
 ENDPOINT = "https://api.openai.com/v1/responses"
+API_TIMEOUT = 30
+MAX_RESPONSE_BYTES = 65_536
+MODELS = (MODEL, "gpt-4.1-mini-2025-04-14")
+DEFAULT_LEDGER = "/tmp/routewise-assistant-budget.sqlite3"
+ONLINE = "Online — OpenAI connection verified"
+UNVERIFIED = "Configured — Connection not yet tested"
+OFFLINE = "Offline — Local assistant available"
+LIMIT = "Usage limit reached — Offline fallback active"
+UNAVAILABLE = "API unavailable — Offline fallback active"
+
+
+class Unavailable(ValueError):
+    def __init__(self, state, detail="", *, status_code=None, request_id=None):
+        metadata = []
+        if type(status_code) is int and 100 <= status_code < 600:
+            metadata.append(f"HTTP {status_code}.")
+        if isinstance(request_id, str) and re.fullmatch(r"req_[A-Za-z0-9_-]{1,96}", request_id):
+            metadata.append(f"OpenAI request ID {request_id}.")
+        super().__init__(" ".join([detail or state, *metadata]))
+        self.state = state
+
+
+@dataclass(frozen=True)
+class _Response:
+    body: object = field(repr=False)
+    status_code: int
+    request_id: str | None
+
+
+def _transport_failure(error, **metadata):
+    reason = error.reason if isinstance(error, URLError) else error
+    if isinstance(reason, TimeoutError):
+        detail = f"The OpenAI request timed out. The connection and read timeout is {API_TIMEOUT} seconds."
+    elif isinstance(reason, ssl.SSLError):
+        detail = "The SSL/TLS connection to OpenAI failed. Check the deployment's certificate trust and HTTPS proxy."
+    else:
+        detail = "A network or HTTP transport error interrupted the request to OpenAI."
+    return Unavailable(UNAVAILABLE, detail, **metadata)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -24,11 +64,21 @@ def post(key, payload):
     request = Request(ENDPOINT, data=json.dumps(payload).encode(), method="POST", headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
     })
-    with build_opener(NoRedirect()).open(request, timeout=5) as response:
-        body = response.read(65_537)
-    if len(body) > 65_536:
-        raise ValueError("Unexpected AI response size.")
-    return json.loads(body)
+    with build_opener(NoRedirect()).open(request, timeout=API_TIMEOUT) as response:
+        status_code = response.status
+        request_id = response.headers.get("x-request-id")
+        metadata = {"status_code": status_code, "request_id": request_id}
+        try:
+            body = response.read(MAX_RESPONSE_BYTES + 1)
+        except (OSError, HTTPException) as error:
+            raise _transport_failure(error, **metadata) from None
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise Unavailable(UNAVAILABLE, "The HTTP response exceeded the configured size limit.", **metadata)
+    try:
+        parsed = json.loads(body)
+    except (ValueError, RecursionError):
+        raise Unavailable(UNAVAILABLE, "The HTTP response body could not be parsed as JSON.", **metadata) from None
+    return _Response(parsed, status_code, request_id)
 
 
 def reserve(path, cap, *, session=None, request_id=None, now=None):
@@ -82,22 +132,16 @@ def classify(question, *, key, ledger, cap, approved, transport=post):
             }},
         }
         response = transport(key, payload)
+        if isinstance(response, _Response):
+            response = response.body
         for output in response["output"]:
             for part in output.get("content", []):
                 if part.get("type") == "output_text":
                     intent = json.loads(part["text"])["intent"]
                     return intent if intent in INTENTS else None
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error):
+    except (OSError, HTTPException, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error):
         return None
     return None
-
-MODELS = (MODEL, "gpt-4.1-mini-2025-04-14")
-DEFAULT_LEDGER = "/tmp/routewise-assistant-budget.sqlite3"
-ONLINE = "Online — OpenAI connection verified"
-UNVERIFIED = "Configured — Connection not yet tested"
-OFFLINE = "Offline — Local assistant available"
-LIMIT = "Usage limit reached — Offline fallback active"
-UNAVAILABLE = "API unavailable — Offline fallback active"
 
 # Send a narrow domain vocabulary, never the raw question, IDs, addresses, exports or conversation.
 ROUTING_WORDS = set("""
@@ -140,14 +184,40 @@ def load_settings(setting):
                     cap, str(setting("ROUTEWISE_AI_BUDGET_DB") or DEFAULT_LEDGER))
 
 
-class Unavailable(ValueError):
-    def __init__(self, state, detail=""):
-        super().__init__(detail or state)
-        self.state = state
-
-
 def vocabulary(question):
     return " ".join(word for word in re.findall(r"[a-z]+", question[:500].lower()) if word in ROUTING_WORDS)
+
+
+def _read_structured_output(response, field, allowed):
+    metadata = {}
+    if isinstance(response, _Response):
+        metadata = {"status_code": response.status_code, "request_id": response.request_id}
+        response = response.body
+    unsupported = "OpenAI returned an unsupported Responses API payload."
+    if not isinstance(response, dict) or not isinstance(response.get("output"), list):
+        raise Unavailable(UNAVAILABLE, unsupported, **metadata)
+    if response.get("status") not in (None, "completed"):
+        raise Unavailable(UNAVAILABLE, "OpenAI did not complete the structured response.", **metadata)
+    for item in response["output"]:
+        content = item.get("content") if isinstance(item, dict) else None
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "refusal":
+                raise Unavailable(UNAVAILABLE, "OpenAI declined to return structured output.", **metadata)
+            if part.get("type") != "output_text" or not isinstance(part.get("text"), str):
+                continue
+            try:
+                result = json.loads(part["text"])
+            except (ValueError, RecursionError):
+                raise Unavailable(
+                    UNAVAILABLE, "The OpenAI structured output could not be parsed as JSON.", **metadata,
+                ) from None
+            if isinstance(result, dict) and set(result) == {field} and result[field] in allowed:
+                return result[field]
+    raise Unavailable(UNAVAILABLE, unsupported, **metadata)
 
 
 def request_json(settings, session, request_id, name, instructions, inputs, field, allowed, *, transport=None):
@@ -166,37 +236,39 @@ def request_json(settings, session, request_id, name, instructions, inputs, fiel
     if len(json.dumps(payload).encode()) > 5500:
         raise Unavailable(UNAVAILABLE, "The assistant request exceeded its configured size limit.")
     try:
-        if not reserve(settings.ledger, settings.cap, session=session, request_id=request_id):
-            raise Unavailable(LIMIT)
+        reserved = reserve(settings.ledger, settings.cap, session=session, request_id=request_id)
+    except sqlite3.Error:
+        raise Unavailable(UNAVAILABLE, "The SQLite budget ledger could not reserve this request. "
+                          "Check its location, write access, and lock status.") from None
+    if not reserved:
+        raise Unavailable(LIMIT)
+    try:
         response = (transport or post)(settings.key, payload)
-        if response.get("status") not in (None, "completed"):
-            raise Unavailable(UNAVAILABLE, "OpenAI did not complete the bounded response.")
-        for item in response["output"]:
-            for part in item.get("content", []):
-                if part.get("type") == "output_text":
-                    result = json.loads(part["text"])
-                    if isinstance(result, dict) and set(result) == {field} and result[field] in allowed:
-                        return result[field]
-        raise Unavailable(UNAVAILABLE, "OpenAI returned an unsupported response.")
     except Unavailable:
         raise
     except HTTPError as error:
         if error.code in (401, 403):
             detail = "OpenAI rejected this key or project. Check project access and credentials."
-        elif error.code in (400, 404):
+        elif error.code == 400:
+            detail = "OpenAI rejected the request. Check the configured model and structured output settings."
+        elif error.code == 404:
             detail = "Check whether the configured model is available to your OpenAI project."
         elif error.code == 429:
             detail = "OpenAI limited this request. Check project quota, available credits and limits."
         else:
             detail = "OpenAI could not respond. Local guidance is available."
-        raise Unavailable(UNAVAILABLE, detail) from None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error):
-        raise Unavailable(UNAVAILABLE, "The request timed out, failed, or returned an unsupported response.") from None
+        request_id = error.headers.get("x-request-id") if error.headers is not None else None
+        raise Unavailable(UNAVAILABLE, detail, status_code=error.code, request_id=request_id) from None
+    except (OSError, HTTPException) as error:
+        raise _transport_failure(error) from None
+    except (ValueError, TypeError):
+        raise Unavailable(UNAVAILABLE, "The OpenAI HTTP request or response could not be processed.") from None
+    return _read_structured_output(response, field, allowed)
 
 
 def test_connection(settings, session, request_id, *, transport=None):
     return request_json(settings, session, request_id, "routewise_connection",
-                        "Respond only with the configured connection-check value.", "Connection check.",
+                        'Return exactly the JSON object {"result":"ok"}.', "Connection check.",
                         "result", ("ok",), transport=transport)
 
 

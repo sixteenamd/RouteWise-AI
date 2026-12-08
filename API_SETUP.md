@@ -36,14 +36,26 @@ Ask RouteWise sends a narrow shipping vocabulary from the question, an optional 
 
 ## Budget and failure behavior
 
-The ledger atomically reserves one cent before every request, including smoke tests, follow-on explanation requests, failures and timeouts. The app does not retry automatically. Request IDs prevent duplicate calls for the same attempt. Per-session and app-wide request limits share the ledger across concurrent sessions (10 and 60 attempts per rolling minute respectively). Requests time out after five seconds, the serialized request is capped at 5,500 bytes, and each response is capped at 64 output tokens.
+The ledger atomically reserves one cent before every request, including smoke tests, follow-on explanation requests, failures and timeouts. The app does not retry automatically. Local attempt IDs prevent duplicate calls for the same attempt. Per-session and app-wide request limits share the ledger across concurrent sessions (10 and 60 attempts per rolling minute respectively). The HTTP transport uses a 30-second connection and read timeout. The serialized request is capped at 5,500 bytes, and each response is capped at 64 output tokens.
 
 The ledger survives a process restart when the same file remains available. Streamlit Community Cloud can replace its local filesystem on redeployment or a cold restart. The default `/tmp` ledger therefore cannot enforce a durable cross-instance spending ceiling. Treat app reservations as conservative controls and monitor provider usage. Set project budgets or alerts with your university project administrator if available.
 
-- **Key or project rejected.** Check the key belongs to the funded project and has Responses access. Rotate a key only through OpenAI Platform.
-- **Unknown or inaccessible model.** Verify the spelling in Secrets and that your project has access.
-- **Quota, credit or rate issue.** Check OpenAI Usage and Billing, or ask the university workspace owner. The app remains usable offline.
-- **Timeout, invalid structured output or usage limit.** The app shows its offline fallback. Check the ledger path is writable before retrying a connection test.
+### Diagnose a failed connection test
+
+Ask RouteWise displays the failure category and stays available offline. When the response includes them, the warning shows the HTTP status and the validated OpenAI `x-request-id`. Share these two values if you need help with a failed request. Keep Secrets, response bodies and authorization headers private. [OpenAI request ID documentation](https://developers.openai.com/api/reference/overview)
+
+| Diagnostic | What to check |
+| --- | --- |
+| Request timed out | Wait for the full 30-second transport timeout before deciding whether to run another connection test. |
+| Network or HTTP transport error | Check whether the deployment can reach `api.openai.com` over HTTPS. |
+| SSL/TLS connection failed | Check the deployment's certificate trust and HTTPS proxy. Keep certificate verification enabled. |
+| SQLite budget ledger failed | Check that the configured directory exists, the app can write to it, and the database is available. The reservation failed before any request was sent. |
+| HTTP 400 or 404 | Check model access and configuration. A 400 can also indicate a rejected request format. |
+| HTTP 401 or 403 | Check that the key belongs to the funded project and has Responses access. Rotate a key only through OpenAI Platform. |
+| HTTP 429 | Check the funded project's usage, billing, and API limits. |
+| JSON parsing failed | The diagnostic identifies whether the HTTP body or the model's structured text could not be decoded. If it recurs, retain the status and OpenAI request ID. |
+| Unsupported, incomplete, or declined response | Confirm the configured model supports Structured Outputs. The connection test expects a completed Responses API result with a strict `text.format` JSON schema and the value `{"result":"ok"}`. [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs) |
+| Usage limit reached | Check the local reservation cap and per-minute request limits. The offline assistant remains available. |
 
 To disable online access, set `ROUTEWISE_AI_ENABLED = false` in Secrets and save. Remove `OPENAI_API_KEY` from the section if desired. Reload the app and confirm **Offline — Local assistant available**.
 
