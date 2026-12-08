@@ -57,3 +57,6 @@ predict, compare, save and ask workflow, plus history and advisory setup.
 
 For dated USPS retail data, NWS weather coverage, reproducible simulation, and
 paired synthetic evaluation, see [Public shipping data](PUBLIC_SHIPPING_DATA.md).
+
+For interval-based requested delivery dates and the optional academic dataset v3,
+see [Customer delivery deadlines](DELIVERY_DEADLINES.md).

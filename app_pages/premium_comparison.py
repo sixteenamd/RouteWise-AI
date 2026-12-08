@@ -5,12 +5,17 @@ from html import escape
 
 import streamlit as st
 
-from src.education.prediction import cheapest_details, estimated_balanced, option_key, price_matches, rank_options, service_name
+from src.education.deadline import LIKELY, METHOD, UNCERTAIN, UNKNOWN, UNLIKELY, assess_deadline, deadline_note
+from src.education.prediction import (
+    cheapest_details, closest_deadline_options, deadline_candidates, estimated_balanced, option_key,
+    price_matches, rank_options, service_name,
+)
 from src.education.pricing import estimate_evidence, option_estimate, price_label
 from src.state import get_saved_shipment, save_shipment
 from src.validation import SHIPPING_PRIORITIES
 
 CARRIERS = {"USPS": "USPS", "UPS": "UPS", "FEDEX": "FedEx"}
+DEADLINE_KPI = {LIKELY: "Likely", UNCERTAIN: "Uncertain", UNLIKELY: "Unlikely", UNKNOWN: "Unknown"}
 
 
 def service_text(option):
@@ -24,13 +29,17 @@ def arrival_label(window):
     return f"{start:%b} {start.day}, {start.year} – {end:%b} {end.day}, {end.year}"
 
 
-def update_priority(key):
+def update_preference(key, field):
     previous = get_saved_shipment()
-    shipment = previous | {"priority": st.session_state[key]}
+    value = st.session_state[key]
+    if field == "deliver_by" and value and value < previous["shipping_date"]:
+        st.session_state["rw_invalid_deadline"] = True
+        return
+    shipment = previous | {field: value}
     save_shipment(shipment)
     result = st.session_state.get("education_result")
     if result and result["shipment"] == previous:
-        result["shipment"] = shipment
+        result["shipment"] = get_saved_shipment().copy()
 
 
 def render_preference(shipment, page):
@@ -38,7 +47,20 @@ def render_preference(shipment, page):
     # Refresh the widget from the saved shipment when returning from the other comparison page.
     st.session_state[key] = shipment["priority"]
     st.radio("Compare by", SHIPPING_PRIORITIES, horizontal=True, key=key,
-             on_change=update_priority, args=(key,))
+             on_change=update_preference, args=(key, "priority"))
+
+
+def render_deadline(shipment, page):
+    key = f"rw_delivery_deadline_{page}"
+    st.session_state[key] = shipment.get("deliver_by")
+    st.date_input("Deliver by", key=key, on_change=update_preference, args=(key, "deliver_by"),
+                  help="Optional. End of the requested day in the destination’s local time.")
+    if st.session_state.pop("rw_invalid_deadline", False):
+        st.error("Deliver by cannot be earlier than the shipping date.")
+    if requested := shipment.get("deliver_by"):
+        days = (requested - shipment["shipping_date"]).days
+        st.caption("Same-day request. Modeled windows may extend later."
+                   if days == 0 else f"{days} calendar days from shipping date to requested date.")
 
 
 def price_for(option, prices):
@@ -69,7 +91,13 @@ def decision_hero(result, winner, reason, prices):
         label = "Pricing by source"
     elif priority == "Cheapest":
         label = "Entered quote comparison" if option_key(winner) in prices else "Estimated recommendation · USPS retail comparison"
-    title = service_text(winner) if winner else "No overall cheapest"
+    wanted = shipment.get("deliver_by")
+    if winner:
+        title = service_text(winner)
+    elif wanted and reason.startswith("No modeled service"):
+        label, title = "Deadline assessment", "No likely match"
+    else:
+        title = "No overall cheapest"
     origin = escape(f"{shipment['origin_zip']} · {result['origin']}")
     destination = escape(f"{shipment['destination_zip']} · {result['destination']}")
     mode = escape(shipment["mode"])
@@ -94,6 +122,15 @@ def decision_hero(result, winner, reason, prices):
         ("Modeled delay risk", f"{case['delay_risk']:.1%}" if case else "Choose a service", "Synthetic deadline-miss probability"),
         ("Recommended service", title, priority),
     )
+    if wanted:
+        feasibility = assess_deadline(winner.get("window"), wanted)[0] if winner else None
+        stats = (
+            ("Estimated shipping cost", cost if winner else "See prices", evidence),
+            ("Estimated arrival", arrival_label(winner["window"]) if winner else "See windows",
+             "Clear-weather simulation"),
+            ("Requested delivery date", f"{wanted:%b %d, %Y}", "End of the day at the destination"),
+            ("Deadline feasibility", DEADLINE_KPI[feasibility] if winner else "See services", METHOD),
+        )
     with st.container(key="rw_primary_metrics"):
         for column, (caption, value, help_text) in zip(st.columns(4), stats):
             column.metric(caption, value, border=True, help=help_text)
@@ -106,7 +143,9 @@ def choose_option(option):
 def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive=True):
     options = result["options"]
     shipment = result["shipment"]
-    ranks = {option_key(option): place for place, option in enumerate(ranked, 1)}
+    wanted = shipment.get("deliver_by")
+    ordering = ranked or (closest_deadline_options(options, wanted) if wanted else [])
+    ranks = {option_key(option): place for place, option in enumerate(ordering, 1)}
     by_carrier = {carrier: sorted(
         (item for item in options if item["carrier"] == carrier),
         key=lambda item: (ranks.get(option_key(item), 99), item["normal"]["days"]),
@@ -117,7 +156,8 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
             st.text(detail)
     st.subheader("Compare carriers")
     if shipment["priority"] == "Balanced" and not prices:
-        comparison = estimated_balanced(options)
+        scope = deadline_candidates(options, quotes, shipment)[0] if wanted else options
+        comparison = estimated_balanced(scope)
         if comparison:
             compatible, price_sensitive = comparison
             st.info(f"Estimated Balanced within USPS retail postage · **{service_text(compatible[0])}**. "
@@ -129,7 +169,7 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
     order = sorted(by_carrier, key=lambda carrier: ranks.get(option_key(by_carrier[carrier][0]), 99))
     # Default to the recommendation. An explicit selection is shared across comparison pages.
     selected_key = st.session_state.get("rw_explored_service")
-    default = winner or min(options, key=lambda item: item["normal"]["days"])
+    default = winner or (ordering[0] if ordering else min(options, key=lambda item: item["normal"]["days"]))
     selected = next((item for item in options if option_key(item) == selected_key), default)
     for column, carrier in zip(st.columns(len(order)), order):
         active = selected["carrier"] == carrier
@@ -156,6 +196,8 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
                 unsafe_allow_html=True,
             )
             st.caption(why)
+            if wanted:
+                st.write(deadline_note(shown, shipment))
             if interactive:
                 st.button(f"{'Selected' if active else 'Explore'} {CARRIERS[carrier]}",
                           key=f"rw_{page}_{carrier}", disabled=active,
@@ -178,6 +220,8 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
             cost, evidence = price_for(selected, prices)
             st.caption(f"{service_text(selected)} · {cost} ({evidence}) · "
                        f"Illustrative arrival {arrival_label(selected['window'])}")
+            if wanted:
+                st.caption(f"Customer deadline {wanted:%b %d, %Y} · {deadline_note(selected, shipment)}")
             estimate = option_estimate(selected)
             if estimate:
                 with st.expander("Price evidence and fees"):
@@ -194,8 +238,12 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
     return selected
 
 
-def services_table(options, ranked, prices):
+def services_table(options, ranked, prices, shipment=None):
     ranks = {option_key(option): place for place, option in enumerate(ranked, 1)}
+    wanted = (shipment or {}).get("deliver_by")
+    ordered = sorted(options, key=lambda item: ranks.get(option_key(item), len(options) + 1))
+    if wanted and not ranked:
+        ordered = closest_deadline_options(options, wanted)
     return [
         {
             "Rank": str(ranks[option_key(option)]) if option_key(option) in ranks else "—",
@@ -207,7 +255,10 @@ def services_table(options, ranked, prices):
             "Comparable price (user-entered)": (
                 f"${prices[option_key(option)][1]:.2f}" if option_key(option) in prices else "Unknown"
             ),
-        } for option in sorted(options, key=lambda item: ranks.get(option_key(item), len(options) + 1))
+        } | ({
+            "Illustrative arrival": arrival_label(option["window"]),
+            "Customer deadline": deadline_note(option, shipment),
+        } if wanted else {}) for option in ordered
     ]
 
 

@@ -2,9 +2,9 @@
 
 from collections import defaultdict
 from datetime import date, timedelta
-from math import ceil, floor
 
 from src.carrier_quotes import compare_quotes
+from src.education.deadline import LABELS, LIKELY, UNKNOWN, arrival_window, assess_deadline
 from src.education.precision_pricing import precise_estimate
 from src.education.pricing import option_estimate, price_label
 from src.us_simulation.lab import predict_scenario
@@ -46,11 +46,10 @@ def model_comparison(models, shipment, origin, destination, selected, weather):
             models, carrier, service, origin, destination, simulated,
             shipment["weight"] * 16, dimensions, ("Clear", weather),
         )
-        lower, upper = disrupted["interval"]
         options.append({
             "carrier": carrier, "service": service, "proxy_date": simulated.isoformat(),
             "deadline": (day + (deadline.date() - simulated)).isoformat(),
-            "window": [(day + timedelta(days=offset)).isoformat() for offset in (floor(lower), ceil(upper))],
+            "window": arrival_window(day, disrupted["interval"]),
             "normal": normal, "scenario": disrupted,
         })
     return options
@@ -103,6 +102,11 @@ def price_options(options, quotes, shipment, speed):
 
 def cheapest_details(options, quotes, shipment, speed=None):
     """Describe each price source without comparing prices across sources or terms."""
+    if shipment.get("deliver_by"):
+        eligible, _, _ = price_options(options, quotes, shipment, speed)
+        options, quotes = deadline_candidates(eligible, quotes, shipment)
+        if not options:
+            return []
     eligible, rows, retail = price_options(options, quotes, shipment, speed)
     groups = defaultdict(list)
     for row in rows:
@@ -140,7 +144,7 @@ def cheapest_details(options, quotes, shipment, speed=None):
     return notes
 
 
-def rank_options(options, quotes, shipment, speed):
+def rank_by_preference(options, quotes, shipment, speed):
     priority = shipment["priority"]
     eligible, rows, retail = price_options(options, quotes, shipment, speed)
     if not eligible:
@@ -186,6 +190,51 @@ def rank_options(options, quotes, shipment, speed):
     reason += " with comparable user-entered prices." if complete else ". Comparable prices are incomplete, so price was excluded."
     return sorted(eligible, key=score), reason
 
+
+
+def deadline_candidates(options, quotes, shipment):
+    """Narrow by model evidence before comparing prices, retaining unmatched quotes as uncertainty."""
+    wanted = shipment["deliver_by"]
+    feasible = [item for item in options if assess_deadline(item.get("window"), wanted)[0] == LIKELY]
+    excluded = {modeled_service_key(item) for item in options if item not in feasible}
+    return feasible, [quote for quote in quotes if quote_service_key(quote) not in excluded]
+
+
+def closest_deadline_options(options, wanted):
+    def order(item):
+        label, slack = assess_deadline(item.get("window"), wanted)
+        return (LABELS.index(label), -slack if slack is not None else 0, item["scenario"]["days"])
+    return sorted(options, key=order)
+
+
+def rank_options(options, quotes, shipment, speed):
+    wanted = shipment.get("deliver_by")
+    if wanted is None:
+        return rank_by_preference(options, quotes, shipment, speed)
+
+    eligible, _, _ = price_options(options, quotes, shipment, speed)
+    if not eligible:
+        return rank_by_preference(options, quotes, shipment, speed)
+    if shipment["priority"] == "Fastest":
+        ranked, reason = rank_by_preference(options, quotes, shipment, speed)
+        label = assess_deadline(ranked[0].get("window"), wanted)[0]
+        return ranked, f"{reason} Requested date {wanted:%b %d}: {label.lower()}."
+    feasible, candidate_quotes = deadline_candidates(eligible, quotes, shipment)
+    if not feasible:
+        alternatives = closest_deadline_options(eligible, wanted)
+        leading = alternatives[0]
+        label, _ = assess_deadline(leading.get("window"), wanted)
+        hint = f" Closest modeled alternative: {service_name(*option_key(leading))} ({label.lower()})." if label != UNKNOWN else ""
+        return [], f"No modeled service is likely to meet the requested date {wanted:%b %d}.{hint}"
+    ranked, reason = rank_by_preference(feasible, candidate_quotes, shipment, speed)
+    if shipment["priority"] == "Balanced" and not entered_price_rows(candidate_quotes, shipment):
+        estimated = estimated_balanced(feasible)
+        if estimated and len(estimated[0]) == len(feasible):
+            ranked, sensitive = estimated
+            reason = ("Balances comparable published USPS estimates (50% cost, 30% modeled delivery time, "
+                      "20% modeled service-deadline risk)."
+                      + (" The ranking can change across the price ranges." if sensitive else ""))
+    return ranked, f"Only services whose modeled arrival windows end by {wanted:%b %d} are eligible. {reason}"
 
 
 def estimated_balanced(options):
@@ -243,11 +292,10 @@ def evaluate_shipment(models, shipment, origin, destination):
             shipment["weight"] * 16, dimensions, DASHBOARD_WEATHER, public_profile=True,
         )
         normal = cases[0]
-        low, high = normal["interval"]
         options.append({
             "carrier": carrier, "service": service, "proxy_date": historical_day.isoformat(),
             "deadline": (shipping_day + (deadline.date() - historical_day)).isoformat(),
-            "window": [(shipping_day + timedelta(days=days)).isoformat() for days in (floor(low), ceil(high))],
+            "window": arrival_window(shipping_day, normal["interval"]),
             "normal": normal, "scenario": normal, "scenarios": {case["weather"]: case for case in cases},
             "retail": precise_estimate(shipment, carrier, service) if carrier == "USPS" else None,
             "price_estimate": precise_estimate(shipment, carrier, service) if carrier != "USPS" else None,

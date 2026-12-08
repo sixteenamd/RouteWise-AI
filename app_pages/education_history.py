@@ -11,6 +11,7 @@ from uuid import uuid4
 import streamlit as st
 from streamlit.errors import StreamlitAuthError
 
+from src.education.deadline import assess_deadline, observed_deadline_status
 from src.education.history import History, search
 from src.education.prediction import service_name
 from src.education.tracking import parse_time
@@ -96,9 +97,16 @@ def render_history(store, carrier=None, tracking=()):
             if row["price"] is not None:
                 st.write(f"{row['price_basis']} · ${row['price']:.2f}")
             st.write(f"Synthetic result · {row['duration']:.1f} days · {row['delay_risk']:.0%} deadline-miss probability")
+            requested = row["shipment"].get("deliver_by")
+            if requested:
+                label, _ = assess_deadline(row.get("modeled_arrival_window"), date.fromisoformat(requested))
+                status = observed_deadline_status(row["shipment"], row["actual_delivery"])
+                st.write(f"Requested delivery by {requested} · {label} at the time of the decision.")
+                st.caption(f"Recorded deadline outcome: {status}.")
             actual = st.date_input("Actual delivery date, if known", value=(
                 date.fromisoformat(row["actual_delivery"]) if row["actual_delivery"] else None
-            ), key=f"education_outcome_{row['id']}")
+            ), key=f"education_outcome_{row['id']}",
+                help="Enter the date at the destination, using its local calendar.")
             promise = st.text_input(
                 "Original promised delivery timestamp",
                 value=row.get("commitment_at") or "", key=f"education_promise_{row['id']}",
@@ -120,7 +128,10 @@ def render_history(store, carrier=None, tracking=()):
             if st.button("Reuse this shipment"):
                 shipment = row["shipment"]
                 old_day = date.fromisoformat(shipment["shipping_date"])
-                save_shipment(shipment | {"shipping_date": max(old_day, date.today())})
+                shipping_day = max(old_day, date.today())
+                wanted = date.fromisoformat(requested) if requested else None
+                save_shipment(shipment | {"shipping_date": shipping_day,
+                                          "deliver_by": wanted if wanted and wanted >= shipping_day else None})
                 st.session_state["education_defaults"] = {
                     "origin": row["origin_state"], "destination": row["destination_state"],
                     "service": (row["carrier"], row["service"]), "weather": row["weather"],

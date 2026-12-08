@@ -2,16 +2,20 @@
 
 import re
 from collections import Counter
+from datetime import date, timedelta
 
 from src.education.advisories import USPS_SOURCE, active_items, fresh
 from src.education.analytics import shipment_facts
+from src.education.deadline import arrival_window, deadline_note, observed_deadline_status
 from src.education.history import search, similar
-from src.education.prediction import cheapest_details, recommendation, service_name
+from src.education.prediction import (
+    cheapest_details, price_matches, recommendation, service_name,
+)
 from src.education.pricing import option_estimate, price_label
 
 INTENTS = (
     "weather", "usps", "snow", "weather_scenario", "prediction", "recommendation", "similar", "cost", "history",
-    "actual_transit", "transit_comparison", "pricing", "most_used", "spending", "tracking", "lowest_risk", "general",
+    "customer_deadline", "missed_customer_deadlines", "actual_transit", "transit_comparison", "pricing", "most_used", "spending", "tracking", "lowest_risk", "general",
 )
 STATE_NAMES = dict(zip(
     ("AZ", "CA", "CO", "FL", "GA", "IL", "MA", "NC", "NY", "OH", "TX", "WA"),
@@ -32,6 +36,37 @@ SCENARIO_TERMS = (
 )
 
 
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+RELATIVE_DAYS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+BY_DATE = re.compile(r"\b(?:by|before)\s+(\d{4}-\d{2}-\d{2}|" + "|".join(WEEKDAYS) + r")\b")
+SHIFT = re.compile(r"\b(?:back|later by|out by)\s+(\d{1,2}|one|two|three|four|five|six|seven)\s+days?\b")
+
+
+def hypothetical_deadline(question, shipment):
+    shift = SHIFT.search(question)
+    explicit = BY_DATE.search(question)
+    saved = shipment.get("deliver_by")
+    shipping_day = shipment["shipping_date"]
+    if shift:
+        if not saved:
+            raise ValueError("Set a Deliver by date before asking how moving it would change your options.")
+        value = shift[1]
+        return saved + timedelta(days=RELATIVE_DAYS[value] if value in RELATIVE_DAYS else int(value))
+    if explicit:
+        value = explicit[1]
+        try:
+            wanted = (shipping_day + timedelta(days=(WEEKDAYS.index(value) - shipping_day.weekday()) % 7)
+                      if value in WEEKDAYS else date.fromisoformat(value))
+            if "before " in explicit[0]:
+                wanted -= timedelta(days=1)
+        except (OverflowError, ValueError):
+            raise ValueError("Use a valid requested date, for example an ISO date.") from None
+        if wanted < shipping_day:
+            raise ValueError("The requested delivery date must be on or after shipping.")
+        return wanted
+    return saved
+
+
 def weather_scenario(text):
     return next((scenario for scenario, pattern in SCENARIO_TERMS if re.search(pattern, text.casefold())), None)
 
@@ -46,6 +81,14 @@ def offline_intent(text, prior=None):
     if scenario and any(word in question for word in ("change", "prediction", "what if", "happens if", "impact",
                                                        "modeled", "synthetic", "scenario")):
         return "snow" if scenario == "Snowstorm" else "weather_scenario"
+    if re.search(r"\b(?:shipments|packages)\b", question) and re.search(
+        r"\b(?:missed|did not meet|didn't meet)\b", question
+    ) and re.search(r"\b(?:deadline|requested delivery date)\b", question):
+        return "missed_customer_deadlines"
+    if BY_DATE.search(question) or SHIFT.search(question) or re.search(
+        r"\b(?:my deadline|requested delivery|deliver by|delivery date|expedited service)\b", question
+    ):
+        return "customer_deadline"
     if any(word in question for word in ("alert", "weather", "storm", "disruption", "closure")):
         return "weather"
     if "lowest" in question and any(word in question for word in ("risk", "delay", "late")):
@@ -159,6 +202,49 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
         high = max(counts.values())
         leaders = ", ".join(carrier for carrier, count in counts.items() if count == high)
         return f"Most-used carrier in your saved records: {leaders}, with {high} shipment(s) each."
+    if intent == "missed_customer_deadlines":
+        missed = [row for row in records if observed_deadline_status(row["shipment"], row.get("actual_delivery")) == "Missed"]
+        if not missed:
+            return "No saved destination-local delivery date shows a missed customer deadline. Unrecorded outcomes remain unknown."
+        return "Recorded customer deadlines missed:\n" + "\n".join(
+            f"{row['shipment']['destination_zip']} · {service_name(row['carrier'], row['service'])} · "
+            f"requested {row['shipment']['deliver_by']} · delivered {row['actual_delivery']}"
+            for row in missed
+        )
+    if intent == "customer_deadline":
+        if not shipment or not result:
+            return "Analyze your shipment in Shipment Planner to compare customer deadlines."
+        wording = question.casefold()
+        try:
+            requested = hypothetical_deadline(wording, shipment)
+        except (OverflowError, ValueError) as error:
+            return str(error)
+        if requested is None:
+            return "Choose Deliver by on the dashboard, or ask about a specific date. The service’s own modeled deadline is separate."
+        shifted = SHIFT.search(wording) is not None
+        priority = "Cheapest" if shifted or "cheapest" in wording or "save money" in wording else shipment["priority"]
+        updated = shipment | {"deliver_by": requested, "priority": priority}
+        options = result["options"]
+        winner, reason = recommendation(options, quotes, updated, result["speed"])
+        scope = f"By {requested:%A, %b %d, %Y} (destination local date)."
+        label = service_name(winner["carrier"], winner["service"]) + ". " if winner else ""
+        parts = [scope, f"{label}{reason}", deadline_note(winner, updated) if winner else ""]
+        if priority == "Cheapest":
+            parts.extend(cheapest_details(options, quotes, updated, result["speed"]))
+        if shifted:
+            baseline, _ = recommendation(options, quotes, shipment | {"priority": "Cheapest"}, result["speed"])
+            prices = price_matches(options, quotes, shipment)
+            old_key = (baseline["carrier"], baseline["service"]) if baseline else None
+            new_key = (winner["carrier"], winner["service"]) if winner else None
+            old_price, new_price = prices.get(old_key), prices.get(new_key)
+            if old_price and new_price and old_price[0] == new_price[0]:
+                savings = old_price[1] - new_price[1]
+                parts.append(f"Change in comparable entered cost: ${abs(savings):.2f} "
+                             f"{'less' if savings > 0 else 'more' if savings < 0 else 'difference'}.")
+            else:
+                parts.append("Comparable entered prices are insufficient to quantify savings.")
+            parts.append("Your saved deadline is unchanged.")
+        return "\n".join(part for part in parts if part)
     if intent in ("prediction", "recommendation", "snow", "weather_scenario", "lowest_risk"):
         if not result:
             return None if intent == "recommendation" else "Select Analyze My Shipment in Shipment Planner first."
@@ -195,11 +281,15 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
         difference = (f" Change from clear: {scenario['days'] - normal['days']:+.1f} days and "
                       f"{(scenario['delay_risk'] - normal['delay_risk']) * 100:+.1f} percentage points."
                       if requested else "")
+        customer = ""
+        if shipment and shipment.get("deliver_by"):
+            dates = arrival_window(shipment["shipping_date"], scenario["interval"])
+            customer = f" Customer deadline {shipment['deliver_by']}: {deadline_note({'window': dates}, shipment)}."
         return (
             f"Synthetic result for {service_name(*result['selected'])}. {scenario['weather']} gives "
             f"{scenario['days']:.1f} days and {scenario['delay_risk']:.1%} deadline-miss risk. "
             f"Clear weather gives {normal['days']:.1f} days and {normal['delay_risk']:.1%} risk. "
-            f"The modeled deadline is {selected['deadline']} on your entered calendar.{difference}"
+            f"The modeled deadline is {selected['deadline']} on your entered calendar.{difference}{customer}"
         )
     if intent in ("cost", "history", "similar", "spending"):
         question = question.casefold()

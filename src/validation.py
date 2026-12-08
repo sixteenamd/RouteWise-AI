@@ -26,8 +26,15 @@ def validate_shipment(shipment, today=None):
         if value is None or not math.isfinite(value) or value <= 0:
             errors.append(f"{label} must be greater than zero.")
 
-    if shipment["shipping_date"] is None or shipment["shipping_date"] < today:
+    ship_day = shipment["shipping_date"]
+    if type(ship_day) is not date or ship_day < today:
         errors.append("Shipping date must be today or a future date.")
+    deadline = shipment.get("deliver_by")
+    if deadline is not None:
+        if type(deadline) is not date:
+            errors.append("Deliver by must be a valid date.")
+        elif type(ship_day) is date and deadline < ship_day:
+            errors.append("Deliver by cannot be earlier than the shipping date.")
     if shipment["priority"] not in SHIPPING_PRIORITIES:
         errors.append("Choose Cheapest, Fastest, or Balanced for shipping priority.")
     if shipment["mode"] not in SHIPPING_MODES:
