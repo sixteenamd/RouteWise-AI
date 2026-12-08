@@ -1,12 +1,9 @@
 """Automatic educational shipment dashboard using the pinned model bundle."""
 
-import gzip
-import json
 import sqlite3
 
 import altair as alt
 import pandas as pd
-import pydeck as pdk
 import skops.io
 import streamlit as st
 
@@ -20,7 +17,6 @@ from src.education.prediction import (
     DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
 )
 from src.education.pricing import price_label, retail_estimate
-from src.education.public_data import REFERENCES, census_points
 from src.state import get_saved_quotes, get_saved_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
 from src.us_simulation.simulator import LOCATIONS, distance_miles
@@ -39,49 +35,6 @@ def resolve_locations(shipment):
                 confirmations[postal] = state
         locations.append(state)
     return locations
-
-
-def render_shipment_map(shipment, origin_state, destination_state):
-    st.subheader("Shipment map")
-    origin, destination = shipment["origin_zip"], shipment["destination_zip"]
-    data = census_points()
-    points = {postal: data[postal] for postal, state in ((origin, origin_state), (destination, destination_state))
-              if postal in data and state in states_for(postal)}
-    missing = [code for code in dict.fromkeys((origin, destination)) if code not in points]
-    if missing:
-        st.caption(f"Map unavailable. No Census ZIP-area coordinates for {', '.join(missing)}.")
-        return
-
-    start, end = list(reversed(points[origin])), list(reversed(points[destination]))
-
-    st.caption(f"Origin {origin} (teal) → Destination {destination} (red). "
-               "The straight line is illustrative and connects Census ZIP-area centers. It does not show the carrier’s route.")
-    if start == end:
-        st.caption("Both endpoints share a ZIP-area center.")
-    layers = [
-        pdk.Layer("GeoJsonLayer", data=map_boundaries(), filled=True, stroked=True,
-                  get_fill_color=[230, 238, 235], get_line_color=[170, 191, 190], line_width_min_pixels=1),
-        pdk.Layer("LineLayer", data=[{"start": start, "end": end}], get_source_position="start",
-                  get_target_position="end", get_color=[34, 83, 116], get_width=2),
-        pdk.Layer("ScatterplotLayer", data=[
-            {"position": start, "label": f"Origin {origin}", "color": [15, 118, 110]},
-            {"position": end, "label": f"Destination {destination}", "color": [166, 54, 45]},
-        ] if start != end else [{"position": start, "label": f"Origin and destination {origin}",
-                                  "color": [15, 118, 110]}],
-                  get_position="position", get_fill_color="color", get_radius=7, radius_units="pixels", radius_min_pixels=5, radius_max_pixels=7,
-                  stroked=True, get_line_color=[255, 255, 255], line_width_min_pixels=2, pickable=True),
-    ]
-    view = pdk.data_utils.compute_view([start, end])
-    view.zoom = min(10, view.zoom - 1)
-    st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_provider=None, map_style=None,
-                             tooltip={"text": "{label}"}), height=270)
-    st.caption("Source · U.S. Census cartographic boundaries and ZIP-area centers.")
-
-
-@st.cache_data(show_spinner=False)
-def map_boundaries():
-    with gzip.open(REFERENCES / "census_state_boundaries_2024.geojson.gz", "rt", encoding="utf-8") as source:
-        return json.load(source)
 
 
 def render_retail_without_model(shipment):
@@ -116,7 +69,6 @@ def render():
     if origin not in LOCATIONS or destination not in LOCATIONS:
         st.info("One or both states are outside the synthetic model’s coverage. Manual carrier quotes are still available.")
         render_retail_without_model(shipment)
-        render_shipment_map(shipment, origin, destination)
         render_conditions(shipment, origin, destination)
         return
     saved = st.session_state.get("education_result")
@@ -214,9 +166,7 @@ def show_result(result):
                          f"{estimate['bracket']} {estimate['unit']} billed bracket · "
                          f"${estimate['fee_cents'] / 100:.2f} size fees · worksheet dated {estimate['revision']}")
                 st.markdown(f"[USPS published retail table]({estimate['source']})")
-    render_shipment_map(shipment, result["origin"], result["destination"])
-    render_conditions(shipment, result["origin"], result["destination"],
-                      arrival_window=selected["window"], arrival_service=service_text(selected))
+    render_conditions(shipment, result["origin"], result["destination"])
     render_advisories(result["origin"], result["destination"])
     weather, scenario_rows = render_weather_scenarios(selected)
     render_save(result, selected, weather, quotes_by_service)
