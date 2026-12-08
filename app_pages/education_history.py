@@ -11,6 +11,7 @@ from uuid import uuid4
 import streamlit as st
 from streamlit.errors import StreamlitAuthError
 
+from src.education.demo_history import PROFILE, change_demo
 from src.education.deadline import assess_deadline, observed_deadline_status
 from src.education.history import History, search
 from src.education.prediction import service_name
@@ -19,6 +20,8 @@ from src.state import save_shipment
 
 
 def viewer_history():
+    if "summit_history" in st.session_state:
+        return st.session_state["summit_history"]
     path = os.environ.get("ROUTEWISE_HISTORY_DB")
     identity = None
     if path and st.user.is_logged_in and st.user.get("sub") and st.user.get("iss"):
@@ -31,6 +34,21 @@ def viewer_history():
     return st.session_state["education_ephemeral_history"]
 
 
+def demo_controls():
+    demo = "summit_history" in st.session_state
+    if demo:
+        st.info(f"Demo Mode · {PROFILE}. All records and outcomes here are fictional.")
+        actions = st.columns(2)
+        actions[0].button("Reset Demo History", on_click=change_demo,
+                          args=(st.session_state, "reset", str(uuid4())))
+        actions[1].button("Exit Demo Mode", on_click=change_demo,
+                          args=(st.session_state, "exit", ""))
+    else:
+        with st.expander("Demo Mode"):
+            st.caption(f"Load six months of fictional shipping history for {PROFILE} in a separate session profile.")
+            st.button("Load Demo History", on_click=change_demo, args=(st.session_state, "load", str(uuid4())))
+
+
 def recorded_status(row, tracking):
     matching = [event for item in tracking if item["shipment_id"] == row["id"] and item["carrier"] == row["carrier"]
                 for event in item["events"]]
@@ -40,34 +58,40 @@ def recorded_status(row, tracking):
     return ("Delivered", "User-reported date") if row["actual_delivery"] else ("Status unknown", "")
 
 
-def render_history(store, carrier=None, tracking=()):
+def render_history_transfer(store, records):
+    with st.expander("Import, export & account history"):
+        if store.memory is not None:
+            st.caption("History stays in this browser session. Export it before leaving.")
+            if os.environ.get("ROUTEWISE_HISTORY_DB") and st.button("Sign in for persistent history"):
+                try:
+                    st.login()
+                except StreamlitAuthError:
+                    st.error("Persistent history sign-in is not configured. Session history is still available.")
+        else:
+            st.caption("History is private to your signed-in account.")
+        if records:
+            st.download_button("Export my shipment history", store.export_json(), "routewise-history.json",
+                               mime="application/json")
+        upload = st.file_uploader("Import a RouteWise export", type=["json"])
+        if upload and st.button("Import my shipment history"):
+            store.import_json(upload.getvalue())
+            st.success("Import complete. Existing shipment IDs were preserved.")
+
+
+def render_history(store, carrier=None, tracking=(), shown_ids=None):
     st.subheader("Shipment history")
     try:
         records = store.records()
-        with st.expander("Import, export & account history"):
-            if store.memory is not None:
-                st.caption("History stays in this browser session. Export it before leaving.")
-                if os.environ.get("ROUTEWISE_HISTORY_DB") and st.button("Sign in for persistent history"):
-                    try:
-                        st.login()
-                    except StreamlitAuthError:
-                        st.error("Persistent history sign-in is not configured. Session history is still available.")
-            else:
-                st.caption("History is private to your signed-in account.")
-            if records:
-                st.download_button("Export my shipment history", store.export_json(), "routewise-history.json",
-                                   mime="application/json")
-            upload = st.file_uploader("Import a RouteWise export", type=["json"])
-            if upload and st.button("Import my shipment history"):
-                store.import_json(upload.getvalue())
-                st.success("Import complete. Existing shipment IDs were preserved.")
-                records = store.records()
+        if not store.demo:
+            render_history_transfer(store, records)
+            records = store.records()
         if not records:
             st.info("No saved shipments yet.", icon=":material/inventory_2:")
             st.page_link("app_pages/shipment_input.py", label="Plan a shipment")
             return
         query = st.text_input("Search by ZIP, state code, carrier or date", icon=":material/search:")
-        matches = search([row for row in records if not carrier or row["carrier"] == carrier], query)
+        matches = search([row for row in records if (not carrier or row["carrier"] == carrier)
+                          and (shown_ids is None or row["id"] in shown_ids)], query)
         if not matches:
             st.info("No matching shipments. Try another search or carrier filter.")
             return
@@ -94,6 +118,11 @@ def render_history(store, carrier=None, tracking=()):
                 f"{saved['shipment']['shipping_date']} · {saved['shipment']['origin_zip']} → "
                 f"{saved['shipment']['destination_zip']} · {service_name(saved['carrier'], saved['service'])}"
             ))
+            estimate = row.get("original_price_estimate")
+            if estimate:
+                st.write(f"Original estimate · ${estimate['amount']:.2f} · {estimate['basis']}")
+            if row.get("modeled_arrival_window"):
+                st.caption("Original modeled arrival · " + " to ".join(row["modeled_arrival_window"]))
             if row["price"] is not None:
                 st.write(f"{row['price_basis']} · ${row['price']:.2f}")
             st.write(f"Synthetic result · {row['duration']:.1f} days · {row['delay_risk']:.0%} deadline-miss probability")
@@ -121,10 +150,13 @@ def render_history(store, carrier=None, tracking=()):
                 else:
                     values = {"actual_delivery": actual.isoformat() if actual else None,
                               "commitment_at": promise.strip() or None}
+                    if values["actual_delivery"] != row["actual_delivery"]:
+                        values["delivery_local_at"] = None
                     if price is not None:
                         values.update(price=price, price_basis="User-recorded payment")
                     store.save(row | values)
-                    st.success("Saved your reported outcomes.")
+                    st.session_state["summit_outcome_saved"] = True
+                    st.rerun()
             if st.button("Reuse this shipment"):
                 shipment = row["shipment"]
                 old_day = date.fromisoformat(shipment["shipping_date"])

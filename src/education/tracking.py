@@ -1,5 +1,6 @@
 """Tracking boundary and user-reported event handling. No carrier tracking calls."""
 
+import json
 import sqlite3
 from collections import defaultdict
 import re
@@ -103,11 +104,12 @@ def setup_tracking(store):
 def tracking_records(store):
     setup_tracking(store)
     events = defaultdict(list)
+    source = "Fictional demo event" if store.demo else "User-reported"
     for identifier, timestamp, status in store.query(
         "SELECT tracking_id, timestamp, status FROM parcel_tracking_event WHERE owner = ? ORDER BY timestamp DESC",
         (store.owner,),
     ):
-        events[identifier].append({"timestamp": timestamp, "status": status, "source": "User-reported"})
+        events[identifier].append({"timestamp": timestamp, "status": status, "source": source})
     return [
         {"id": identifier, "number": number, "carrier": carrier, "shipment_id": linked, "events": events[identifier]}
         for identifier, number, carrier, linked in store.query(
@@ -119,9 +121,11 @@ def tracking_records(store):
 
 def add_tracking(store, number, carrier, shipment_id=None):
     number = normalize_number(number)
+    if store.demo != number.startswith("DEMOSUMMIT"):
+        raise ValueError("Use a fictional DEMOSUMMIT identifier in Demo Mode only.")
     if carrier not in TRACKING_LINKS:
         raise ValueError("Confirm the tracking carrier.")
-    if shipment_id and not any(row["id"] == shipment_id for row in store.records()):
+    if shipment_id and not any(row["id"] == shipment_id and row["carrier"] == carrier for row in store.records()):
         raise ValueError("That shipment is unavailable.")
     setup_tracking(store)
     identifier = str(uuid4())
@@ -141,3 +145,44 @@ def append_events(store, identifier, events):
     store.query("INSERT OR IGNORE INTO parcel_tracking_event VALUES (?, ?, ?, ?)", [
         (store.owner, identifier, item["timestamp"], item["status"]) for item in normalized
     ], batch=True)
+
+def mark_delivered(store, identifier, local_timestamp):
+    """Atomically confirm or correct a user-reported delivery without touching the original estimate."""
+    event = manual_event(local_timestamp, "Delivered")
+    local = datetime.fromisoformat(local_timestamp.replace("Z", "+00:00"))
+    timestamp = event["timestamp"]
+    setup_tracking(store)
+
+    def save(connection):
+        rows = connection.execute(
+            "SELECT shipment_id FROM parcel_tracking WHERE owner=? AND id=?", (store.owner, identifier)
+        ).fetchone()
+        if rows is None:
+            raise ValueError("That tracking record is unavailable.")
+        accepted = connection.execute(
+            "SELECT min(timestamp) FROM parcel_tracking_event WHERE owner=? AND tracking_id=? AND status='Accepted'",
+            (store.owner, identifier),
+        ).fetchone()[0]
+        if accepted and parse_time(timestamp) < parse_time(accepted):
+            raise ValueError("Delivery cannot precede recorded acceptance.")
+        shipment_id = rows[0]
+        if shipment_id:
+            saved = connection.execute(
+                "SELECT record FROM shipment_history WHERE owner=? AND id=?", (store.owner, shipment_id),
+            ).fetchone()
+            if not saved:
+                raise ValueError("That shipment is unavailable.")
+            record = json.loads(saved[0])
+            if local.date().isoformat() < record["shipment"]["shipping_date"]:
+                raise ValueError("Delivery cannot precede the shipping date.")
+            record.update(actual_delivery=local.date().isoformat(), delivery_local_at=local.isoformat())
+            connection.execute("UPDATE shipment_history SET record=? WHERE owner=? AND id=?",
+                               (json.dumps(record), store.owner, shipment_id))
+        connection.execute(
+            "DELETE FROM parcel_tracking_event WHERE owner=? AND tracking_id=? AND status='Delivered'",
+            (store.owner, identifier),
+        )
+        connection.execute("INSERT INTO parcel_tracking_event VALUES (?, ?, ?, 'Delivered')",
+                           (store.owner, identifier, timestamp))
+
+    store.transaction(save)
