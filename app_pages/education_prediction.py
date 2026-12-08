@@ -54,7 +54,6 @@ def render_prices_without_model(shipment):
 
 
 def render():
-    st.title("Delivery Dashboard")
     shipment = get_saved_shipment()
     if not shipment:
         st.info("Enter a shipment in Shipment Planner to see results.")
@@ -147,7 +146,10 @@ def show_result(result):
     st.caption(PRICE_NOTICE)
     actions = st.columns(4) if shipment["mode"] == "Business" else st.columns(3)
     actions[0].page_link("app_pages/recommendations.py", label="Ask RouteWise", icon=":material/forum:")
-    actions[1].page_link("app_pages/carrier_rates.py", label="Carrier quotes", icon=":material/compare_arrows:")
+    def open_quotes():
+        st.session_state["delivery_section"] = "Carrier quotes"
+
+    actions[1].button("Carrier quotes", on_click=open_quotes, icon=":material/compare_arrows:")
     actions[2].page_link("app_pages/shipment_input.py", label="Edit shipment", icon=":material/edit:")
     if shipment["mode"] == "Business":
         actions[3].page_link("app_pages/business_analytics.py", label="Business overview",

@@ -127,7 +127,9 @@ def test_dashboard_deadline_edit_reuses_quotes_and_saved_history(monkeypatch):
     assert app.success
     saved_quote = quote("UPS", "Ground", "12.00")
     app.session_state["carrier_quotes"] = [saved_quote]
-    app.switch_page("app_pages/carrier_rates.py").run()
+    app.radio(key="delivery_section").set_value("Carrier quotes").run()
+    assert f"Deliver by: {wanted}" in app.code[0].value
+    app.radio(key="delivery_section").set_value("Shipping decision").run()
     changed = wanted + timedelta(days=2)
     next(field for field in app.date_input if field.label == "Deliver by").set_value(changed).run()
     assert not app.exception

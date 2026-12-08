@@ -204,11 +204,14 @@ def test_artifact_requires_review_digest_and_coverage(tmp_path):
 
 
 def test_ml_page_defaults_to_unavailable_predictions_and_shows_us_research():
-    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app_pages/ml_predictions.py").run()
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
     assert not app.exception
-    assert app.radio[0].value == "U.S. Delivery Prediction"
-    assert app.radio[0].options == [
+    assert app.radio(key="research_area").value == "U.S. Delivery Prediction"
+    assert app.radio(key="research_area").options == [
         "U.S. Delivery Prediction", "U.S. Last-Mile Routing", "U.S. Delivery Simulation Lab",
+        "Historical Industry Research",
     ]
     assert app.info[0].value == "U.S. prediction model not yet available."
     assert not app.metric

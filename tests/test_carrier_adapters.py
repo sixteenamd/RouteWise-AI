@@ -187,11 +187,12 @@ def test_all_pages_work_without_network_or_synthetic_offers(monkeypatch):
     assert app.title[0].value == "Shipment Planner"
     app.button[0].click().run()
     assert not app.exception
-    app.switch_page("app_pages/carrier_rates.py").run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    app.radio(key="delivery_section").set_value("Carrier quotes").run()
     assert not app.dataframe
     assert "No quotes saved" in " ".join(item.value for item in app.markdown)
     for page, title in (
-        ("carrier_rates", "Carrier Comparison"), ("ml_predictions", "Delivery Dashboard"),
+        ("ml_predictions", "Delivery Dashboard"),
         ("recommendations", "Ask RouteWise"), ("business_analytics", "My Shipments"),
         ("shipment_input", "Shipment Planner"),
     ):

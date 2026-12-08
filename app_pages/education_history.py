@@ -139,7 +139,6 @@ def render_history(store, carrier=None, tracking=()):
                 for key in ("education_origin", "education_destination", "education_service", "education_weather"):
                     # The values are read next time the predictor is opened.
                     st.session_state.pop(key, None)
-                st.session_state["education_mode"] = True
                 st.session_state["education_open"] = True
                 st.switch_page("app_pages/shipment_input.py")
     except (OSError, ValueError, sqlite3.Error):
