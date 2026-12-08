@@ -1,7 +1,8 @@
 """Automatic educational shipment dashboard using the pinned model bundle."""
 
+import gzip
+import json
 import sqlite3
-from urllib.parse import quote
 
 import altair as alt
 import pandas as pd
@@ -19,7 +20,7 @@ from src.education.prediction import (
     DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
 )
 from src.education.pricing import price_label, retail_estimate
-from src.education.public_data import census_points
+from src.education.public_data import REFERENCES, census_points
 from src.state import get_saved_quotes, get_saved_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
 from src.us_simulation.simulator import LOCATIONS, distance_miles
@@ -53,33 +54,34 @@ def render_shipment_map(shipment, origin_state, destination_state):
 
     start, end = list(reversed(points[origin])), list(reversed(points[destination]))
 
-    def pin(position, label, color):
-        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="72" height="104" viewBox="0 0 18 26">'
-               '<path d="M9 25C7 21 1 14 1 9a8 8 0 1 1 16 0c0 5-6 12-8 16Z" '
-               f'fill="{color}"/></svg>')
-        icon = {"url": "data:image/svg+xml," + quote(svg, safe=""), "width": 72, "height": 104,
-                "anchorX": 36, "anchorY": 100}
-        return {"position": position, "label": label, "icon": icon}
-
-    layers = []
+    st.caption(f"Origin {origin} (teal) → Destination {destination} (red). "
+               "The straight line is illustrative and connects Census ZIP-area centers. It does not show the carrier’s route.")
     if start == end:
-        markers = [pin(start, f"Origin {origin} · Destination {destination}", "#0f766e")]
-        st.caption(f"Origin {origin} and destination {destination} share a ZIP-area center.")
-    else:
-        markers = [pin(start, f"Origin · {origin}", "#0f766e"),
-                   pin(end, f"Destination · {destination}", "#c0392b")]
-        layers.append(pdk.Layer("LineLayer", data=[{"start": start, "end": end}],
-                                get_source_position="start", get_target_position="end",
-                                get_color=[71, 85, 105, 160], get_width=1))
-        st.caption(f"Origin {origin} (teal) → Destination {destination} (red). "
-                   "The straight line is illustrative and connects Census ZIP-area centers. It does not show the carrier’s route.")
-
-    layers.append(pdk.Layer("IconLayer", data=markers, get_position="position", get_icon="icon",
-                            get_size=26, size_units="pixels", pickable=True))
+        st.caption("Both endpoints share a ZIP-area center.")
+    layers = [
+        pdk.Layer("GeoJsonLayer", data=map_boundaries(), filled=True, stroked=True,
+                  get_fill_color=[230, 238, 235], get_line_color=[170, 191, 190], line_width_min_pixels=1),
+        pdk.Layer("LineLayer", data=[{"start": start, "end": end}], get_source_position="start",
+                  get_target_position="end", get_color=[34, 83, 116], get_width=2),
+        pdk.Layer("ScatterplotLayer", data=[
+            {"position": start, "label": f"Origin {origin}", "color": [15, 118, 110]},
+            {"position": end, "label": f"Destination {destination}", "color": [166, 54, 45]},
+        ] if start != end else [{"position": start, "label": f"Origin and destination {origin}",
+                                  "color": [15, 118, 110]}],
+                  get_position="position", get_fill_color="color", get_radius=7, radius_units="pixels", radius_min_pixels=5, radius_max_pixels=7,
+                  stroked=True, get_line_color=[255, 255, 255], line_width_min_pixels=2, pickable=True),
+    ]
     view = pdk.data_utils.compute_view([start, end])
-    view.zoom = min(11, view.zoom - 1)
-    st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_style="light",
-                             tooltip={"text": "{label}"}), height=280)
+    view.zoom = min(10, view.zoom - 1)
+    st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_provider=None, map_style=None,
+                             tooltip={"text": "{label}"}), height=270)
+    st.caption("Source · U.S. Census cartographic boundaries and ZIP-area centers.")
+
+
+@st.cache_data(show_spinner=False)
+def map_boundaries():
+    with gzip.open(REFERENCES / "census_state_boundaries_2024.geojson.gz", "rt", encoding="utf-8") as source:
+        return json.load(source)
 
 
 def render_retail_without_model(shipment):
