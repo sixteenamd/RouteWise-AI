@@ -138,8 +138,8 @@ def render_tracking(store, shipments):
             except (ValueError, OSError, sqlite3.Error) as error:
                 st.error(str(error) if isinstance(error, ValueError) else "Could not save the reported delivery.")
             else:
-                st.session_state["summit_outcome_saved"] = True
-                st.rerun()
+                updated = True
+                st.success("Recorded outcomes updated. Original estimates and predictions were preserved.")
     with st.expander("Import reported tracking events"):
         with st.form("import_tracking_events"):
             pasted = st.text_area("Paste timestamp,status rows", placeholder="2026-12-01T15:15:00Z,Accepted",

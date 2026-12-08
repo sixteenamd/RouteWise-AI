@@ -11,7 +11,6 @@ import streamlit as st
 from app_pages.education_history import demo_controls, render_history, viewer_history
 from app_pages.education_tracking import render_tracking
 from app_pages.education_route_map import map_boundaries
-from app_pages.industry_research import industry_research
 from src.education.analytics import history_facts, history_insights, observed_export, present
 from src.education.prediction import service_name
 from src.education.tracking import tracking_records
@@ -146,12 +145,13 @@ st.caption("Review spending, delivery performance, and recorded tracking events.
 demo_controls()
 if st.session_state.pop("summit_outcome_saved", False):
     st.success("Recorded outcomes updated. Original estimates and predictions were preserved.")
-personal, tracking_tab, research = st.tabs(["Overview", "Tracking", "Industry Research"])
+personal, tracking_tab = st.tabs(["Overview", "Tracking"])
 store = viewer_history()
 try:
     records = store.records()
     with tracking_tab:
         render_tracking(store, records)
+    records = store.records()
     tracking = tracking_records(store)
     with personal:
         shown, facts = filter_rows(records, history_facts(records, tracking))
@@ -172,5 +172,3 @@ try:
                 st.caption("Includes completed timestamp pairs and package attributes. No tracking identifiers, ZIP codes or modeled outcomes.")
 except (OSError, ValueError, sqlite3.Error):
     st.error("Private shipment history is unavailable.")
-with research:
-    industry_research()
