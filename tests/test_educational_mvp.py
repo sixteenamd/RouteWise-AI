@@ -144,11 +144,14 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
     assert any("Synthetic-data simulation" in item.value for item in notes.markdown)
     assert len(app.metric) == 4
     assert any("Illustrative arrival" in item.value for item in app.markdown)
-    app.switch_page("app_pages/carrier_rates.py").run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    app.radio(key="delivery_section").set_value("Carrier quotes").run()
     assert any(expander.label == "Add an Actual Carrier Quote" for expander in app.expander)
     assert "Origin ZIP: 90210" in app.code[0].value
-    assert app.table[0].value["Rank"].tolist() == ["1", "2", "3", "4", "5", "6"]
-    assert set(app.table[0].value["Comparable price (user-entered)"]) == {"Unknown"}
+    assert any("No quotes saved" in item.value for item in app.markdown)
+    app.radio(key="delivery_section").set_value("Shipping decision").run()
+    assert app.dataframe[0].value["Rank"].tolist() == ["1", "2", "3", "4", "5", "6"]
+    assert set(app.dataframe[0].value["Comparable price (user-entered)"]) == {"Unknown"}
     app.switch_page("app_pages/ml_predictions.py").run()
     assert app.title[0].value == "Delivery Dashboard"
     price = next(item for item in app.number_input if item.label == "Actual price paid (USD), if known")

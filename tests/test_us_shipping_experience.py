@@ -17,7 +17,8 @@ def page(name):
 def test_routing_view_handles_absent_bundle(monkeypatch, tmp_path):
     monkeypatch.setattr(routing_research, "BUNDLE", tmp_path / "missing.json")
     app = page("ml_predictions")
-    app.radio[0].set_value("U.S. Last-Mile Routing").run()
+    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
+    app.radio(key="research_area").set_value("U.S. Last-Mile Routing").run()
     assert not app.exception
     assert "unavailable" in app.info[0].value
 
@@ -39,7 +40,8 @@ def test_research_switches_sequence_from_reviewed_contract(monkeypatch, tmp_path
     }))
     monkeypatch.setattr(routing_research, "BUNDLE", path)
     app = page("ml_predictions")
-    app.radio[0].set_value("U.S. Last-Mile Routing").run()
+    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
+    app.radio(key="research_area").set_value("U.S. Last-Mile Routing").run()
     assert not app.exception
     assert app.dataframe[1].value["stop"].tolist() == ["0", "2", "1"]
     app.selectbox[1].set_value("nearest").run()
@@ -73,7 +75,8 @@ def test_offline_chat_works_without_credentials_and_supports_followups(monkeypat
 
 def test_integrated_bundle_renders_all_examples_and_reports_weaker_primary_score():
     app = page("ml_predictions")
-    app.radio[0].set_value("U.S. Last-Mile Routing").run()
+    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
+    app.radio(key="research_area").set_value("U.S. Last-Mile Routing").run()
     assert not app.exception
     table = app.dataframe[0].value.set_index("Method")
     assert table.loc["Trained ranking model", "Kendall tau"] == -0.0151

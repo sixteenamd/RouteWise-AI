@@ -90,7 +90,7 @@ def test_cheapest_compares_entered_prices_only_within_matching_terms(modeled_opt
     assert winner is modeled_options[0] and "Lowest comparable user-entered price" in reason
 
 
-def test_mixed_cheapest_evidence_is_visible_on_both_pages_and_in_the_assistant(monkeypatch):
+def test_mixed_cheapest_evidence_is_visible_on_the_dashboard_and_in_the_assistant(monkeypatch):
     def dated_retail(shipment, carrier, service):
         return precise_estimate(shipment | {"shipping_date": SHIPMENT["shipping_date"]}, carrier, service)
 
@@ -111,10 +111,11 @@ def test_mixed_cheapest_evidence_is_visible_on_both_pages_and_in_the_assistant(m
     assert any(metric.value == "No overall cheapest" for metric in app.metric)
     assert any("UPS Ground · $12.00" in item.value for item in app.text)
     assert any("USPS Ground Advantage $21.80" in item.value for item in app.text)
-    app.switch_page("app_pages/carrier_rates.py").run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    app.radio(key="delivery_section").set_value("Carrier quotes").run()
     assert not app.exception
-    assert any("UPS Ground · $12.00" in item.value for item in app.text)
-    assert set(app.table[0].value["Rank"]) == {"—"}
+    assert list(app.dataframe[0].value["Quoted USD"]) == ["$12.00"]
+    assert set(app.dataframe[0].value["Rank"]) == {"—"}
     app.switch_page("app_pages/recommendations.py").run()
     app.chat_input[0].set_value("What is the cheapest option?").run()
     assert not app.exception

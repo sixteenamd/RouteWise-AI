@@ -77,5 +77,4 @@ if submitted:
         ):
             result["shipment"] = get_saved_shipment().copy()
         st.session_state["education_open"] = True
-        st.session_state["education_mode"] = True
         st.switch_page("app_pages/ml_predictions.py")

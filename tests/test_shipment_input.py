@@ -58,16 +58,10 @@ def test_valid_form_saves_and_opens_delivery_dashboard():
     assert app.text_input[1].value == "01234"
 
 
-@pytest.mark.parametrize(
-    ("page", "title"),
-    [
-        ("carrier_rates", "Carrier Comparison"),
-    ],
-)
-def test_placeholder_page_is_registered(page, title):
-    app = AppTest.from_file(APP).run()
-    app.switch_page(f"app_pages/{page}.py").run()
-
+def test_delivery_dashboard_gives_access_to_official_calculators_without_a_saved_shipment():
+    app = AppTest.from_file(APP).run().switch_page("app_pages/ml_predictions.py").run()
+    assert app.title[0].value == "Delivery Dashboard"
+    app.radio(key="delivery_section").set_value("Carrier quotes").run()
     assert not app.exception
-    assert app.title[0].value == title
     assert "Live carrier quotes" in app.info[0].value
+    assert any(panel.label == "Official carrier calculators" for panel in app.expander)

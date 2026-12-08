@@ -205,6 +205,7 @@ def test_artifact_requires_review_digest_and_coverage(tmp_path):
 
 def test_ml_page_defaults_to_unavailable_predictions_and_shows_us_research():
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app_pages/ml_predictions.py").run()
+    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
     assert not app.exception
     assert app.radio[0].value == "U.S. Delivery Prediction"
     assert app.radio[0].options == [

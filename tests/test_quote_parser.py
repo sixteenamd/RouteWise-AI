@@ -65,7 +65,8 @@ def test_named_day_units_and_estimated_date_do_not_imply_guarantee():
 def test_paste_confirmation_and_correction_save_without_retaining_raw_text():
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
     app.button[0].click().run()
-    app.switch_page("app_pages/carrier_rates.py").run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    app.radio(key="delivery_section").set_value("Carrier quotes").run()
     today = date.today().isoformat()
     app.text_area(key="quote_paste").set_value(COPY.replace("2026-12-01", today))
     next(button for button in app.button if button.label == "Extract quote details").click().run()
@@ -109,7 +110,8 @@ def test_paste_confirmation_and_correction_save_without_retaining_raw_text():
 def test_paste_without_carrier_keeps_extracted_fields_when_first_carrier_is_selected():
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
     app.button[0].click().run()
-    app.switch_page("app_pages/carrier_rates.py").run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    app.radio(key="delivery_section").set_value("Carrier quotes").run()
     app.text_area(key="quote_paste").set_value("Total: $18.50\nTransit: 2–4 calendar days")
     next(button for button in app.button if button.label == "Extract quote details").click().run()
     assert app.selectbox(key="quote_carrier").value is None
