@@ -1,7 +1,7 @@
 """Derive shipping performance from recorded evidence and preserve its coverage."""
 
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from statistics import mean
 
 from src.education.tracking import parse_time, transit_events
@@ -91,6 +91,7 @@ def observed_export(store, records, facts, *, permitted):
     if store.demo or not permitted:
         return []
     output = []
+    export_time = datetime.now(timezone.utc).isoformat()
     for row, fact in zip(records, facts):
         if row.get("demo") or fact["actual_days"] is None or fact["actual_days"] <= 0:
             continue
@@ -100,7 +101,7 @@ def observed_export(store, records, facts, *, permitted):
             "origin_region": row["origin_state"], "destination_region": row["destination_state"],
             "carrier": row["carrier"], "service": row["service"], "status": "delivered",
             "accepted_at": fact["acceptance"].isoformat(), "delivered_at": fact["delivery"].isoformat(),
-            "observed_at": fact["delivery"].isoformat(), "weight_oz": ship["weight"] * 16,
+            "observed_at": export_time, "weight_oz": ship["weight"] * 16,
             **{f"{axis}_in": ship[axis] for axis in ("length", "width", "height")},
         })
     return output
