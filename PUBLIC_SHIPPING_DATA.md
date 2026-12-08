@@ -1,5 +1,7 @@
 # RouteWise AI public-data shipping reference v1
 
+The expanded pricing snapshots and dataset are documented in [Hybrid U.S. shipping data](HYBRID_SHIPPING_DATA.md). The report below describes the original `shipping_v1` model inputs.
+
 The educational dashboard evaluates hypothetical U.S. shipments. Current NWS observations and published retail price inputs appear alongside simulated outcomes. The bundled models have no individual carrier outcome data or real-world validation.
 
 ## Sources and reuse

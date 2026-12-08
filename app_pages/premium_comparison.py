@@ -6,7 +6,7 @@ from html import escape
 import streamlit as st
 
 from src.education.prediction import cheapest_details, option_key, price_matches, rank_options, service_name
-from src.education.pricing import price_label
+from src.education.pricing import estimate_evidence, option_estimate, price_label
 from src.state import get_saved_shipment, save_shipment
 from src.validation import SHIPPING_PRIORITIES
 
@@ -45,19 +45,20 @@ def price_for(option, prices):
     entered = prices.get(option_key(option))
     if entered:
         return f"${entered[1]:.2f}", "Eligible entered quote"
-    if option.get("retail"):
-        return price_label(option["retail"]), "Published USPS retail estimate"
-    return "Unavailable", "Price unavailable"
+    estimate = option_estimate(option)
+    if estimate:
+        return price_label(estimate), estimate["kind"]
+    return "Unavailable", "Price unavailable for these inputs"
 
 
 def decision_hero(result, winner, reason, prices):
     shipment = result["shipment"]
     priority = shipment["priority"]
-    label = "Recommended option"
+    label = "Estimated recommendation"
     if not winner:
         label = "Pricing by source"
     elif priority == "Cheapest":
-        label = "Entered quote comparison" if option_key(winner) in prices else "USPS retail comparison"
+        label = "Entered quote comparison" if option_key(winner) in prices else "Estimated recommendation · USPS retail comparison"
     title = service_text(winner) if winner else "No overall cheapest"
     origin = escape(f"{shipment['origin_zip']} · {result['origin']}")
     destination = escape(f"{shipment['destination_zip']} · {result['destination']}")
@@ -75,6 +76,8 @@ def decision_hero(result, winner, reason, prices):
     )
     case = winner["normal"] if winner else None
     cost, evidence = price_for(winner, prices) if winner else ("See prices by source", None)
+    if evidence:
+        st.caption(evidence)
     stats = (
         ("Estimated shipping cost", cost, evidence),
         ("Estimated delivery time", f"{case['days']:.1f} days" if case else "Choose a service", "Clear-weather simulation"),
@@ -119,6 +122,7 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
             else "Cost comparison within this price source" if shown is winner
             else "Entered price for this shipment" if option_key(shown) in prices
             else "Published range for standard parcels" if shown.get("retail")
+            else "Check the range and any additional charges" if shown.get("price_estimate")
             else "Compare modeled time and risk; price is missing"
         )
         with column.container(border=True, key=f"rw_carrier_{'active_' if active else ''}{page}_{carrier}"):
@@ -151,8 +155,14 @@ def render_carriers(result, quotes, ranked, prices, winner, page, *, interactive
                               format_func=lambda name: service_text(choices[name]), on_change=update_service)
             selected = choices[choice]
             cost, evidence = price_for(selected, prices)
-            st.caption(f"{service_text(selected)} · {cost} ({evidence.lower()}) · "
+            st.caption(f"{service_text(selected)} · {cost} ({evidence}) · "
                        f"Illustrative arrival {arrival_label(selected['window'])}")
+            estimate = option_estimate(selected)
+            if estimate:
+                with st.expander("Price evidence and fees"):
+                    st.write(estimate_evidence(estimate))
+                    st.write(f"{estimate['included']}. {estimate['excluded']}.")
+                    st.markdown(f"Source dated {estimate['revision']} · [Carrier publication]({estimate['source']})")
     return selected
 
 
@@ -164,7 +174,8 @@ def services_table(options, ranked, prices):
             "Modeled service": service_text(option),
             "Clear-weather duration (days)": round(option["normal"]["days"], 1),
             "Synthetic deadline-miss risk": f"{option['normal']['delay_risk']:.1%}",
-            "USPS retail estimate": price_label(option.get("retail")),
+            "Educational price": price_label(option_estimate(option)),
+            "Price evidence": option_estimate(option)["kind"] if option_estimate(option) else "Unavailable",
             "Comparable price (user-entered)": (
                 f"${prices[option_key(option)][1]:.2f}" if option_key(option) in prices else "Unknown"
             ),

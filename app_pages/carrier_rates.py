@@ -5,7 +5,8 @@ import streamlit as st
 
 from src.quote_parser import extract_quote
 from app_pages.premium_comparison import compare, decision_hero, render_carriers, render_preference, services_table
-from src.education.prediction import SYNTHETIC_NOTICE, option_key
+from src.education.prediction import option_key
+from src.education.pricing import PRICE_NOTICE
 
 from src.carrier_quotes import CARRIER_TOOLS, CONDITIONS, ESTIMATE_TYPES, GUARANTEES, RESTRICTED_TIERS, compare_quotes, create_quote
 from src.state import get_saved_quotes, get_saved_shipment, save_quotes, shipment_summary
@@ -90,7 +91,7 @@ if result and result["shipment"] == shipment:
     ranked, reason, prices = compare(result, quotes)
     winner = next(iter(ranked), None)
     decision_hero(result, winner, reason, prices)
-    st.warning(SYNTHETIC_NOTICE)
+    st.caption(PRICE_NOTICE)
     render_preference(shipment, "carriers")
     selected = render_carriers(result, quotes, ranked, prices, winner, "carriers")
     result["selected"] = option_key(selected)

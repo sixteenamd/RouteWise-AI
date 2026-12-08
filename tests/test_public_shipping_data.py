@@ -49,11 +49,16 @@ def test_single_entered_quote_and_usps_ranges_do_not_produce_overall_winner(mode
     assert price_matches(modeled_options, quotes, SHIPMENT)[(carrier.upper(), "GROUND")][1] == 12
     winner, reason = recommendation(modeled_options, quotes, SHIPMENT, None)
     assert winner is None and "No overall Cheapest recommendation" in reason
-    entered, retail, comparison, missing = cheapest_details(modeled_options, quotes, SHIPMENT)
+    entered, retail, comparison, *estimate_notes = cheapest_details(modeled_options, quotes, SHIPMENT)
     assert f"{carrier} Ground · $12.00" in entered
     assert "USPS Ground Advantage $15.40–$34.55" in retail and "USPS Priority Mail $17.05–$53.80" in retail
     assert "lowest upper end" in comparison
-    assert ("FedEx Ground" if carrier == "UPS" else "UPS Ground") in missing
+    assert any("Historical UPS retail-based range" in line for line in estimate_notes)
+    assert any("FedEx retail-based estimate" in line for line in estimate_notes)
+    assert any("overall cheapest service cannot be determined" in line for line in estimate_notes)
+    missing = [option | {"price_estimate": None} for option in modeled_options]
+    assert any(("FedEx Ground" if carrier == "UPS" else "UPS Ground") in line
+               for line in cheapest_details(missing, quotes, SHIPMENT) if line.startswith("Price unavailable"))
     for preference in ("Fastest", "Balanced"):
         shipment = SHIPMENT | {"priority": preference}
         before, explanation = recommendation(modeled_options, (), shipment, None)
@@ -187,7 +192,8 @@ def test_public_bundle_renders_ranked_coverage_and_explains_its_sources(monkeypa
     assert offline_intent(question) == "pricing"
     explanation = answer("pricing", question, records=[], shipment=SHIPMENT, result={"options": options},
                          quotes=(), alerts={}, usps_note="", predict=Mock())
-    assert "zones 1–8" in explanation and "s-pm-retail.csv" in explanation and "$15.40" in explanation
+    assert "1–8, exact zone unresolved" in explanation and "s-pm-retail.csv" in explanation and "$15.40" in explanation
+    assert "Historical UPS retail-based range" in explanation and "FedEx retail-based estimate" in explanation
     for phrase, name in (("rainy weather", "Heavy rain"), ("snowstorm", "Snowstorm"),
                          ("strong winds", "Strong winds"), ("severe regional disruption", "Severe regional disruption")):
         question = f"How would {phrase} change the modeled delivery?"
