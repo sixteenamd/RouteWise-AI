@@ -49,7 +49,9 @@ def test_research_switches_sequence_from_reviewed_contract(monkeypatch, tmp_path
 
 
 def test_public_usps_chart_filters_to_selected_product():
-    app = page("business_analytics")
+    app = page("ml_predictions")
+    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
+    app.radio(key="research_area").set_value("Historical Industry Research").run()
     assert not app.exception
     assert len(app.dataframe[0].value) == 8
     initial = app.dataframe[0].value.copy()
