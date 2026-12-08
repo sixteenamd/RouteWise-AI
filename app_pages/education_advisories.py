@@ -1,7 +1,9 @@
+from html import escape
+
 import streamlit as st
 
 from src.education.advisories import (
-    USPS_SOURCE, active_items, fetch_alerts, fetch_forecast, fresh, shipping_forecast, weather_signals,
+    USPS_SOURCE, active_items, fetch_alerts, fetch_forecast, fresh, shipping_forecast, timestamp, weather_signals,
 )
 from src.education.geography import states_for
 from src.education.public_data import census_points
@@ -83,47 +85,66 @@ def render_conditions(shipment, origin, destination):
     with st.spinner("Checking National Weather Service conditions…"):
         alerts, forecasts = current_conditions(endpoints)
     date = shipment["shipping_date"]
-    st.subheader("Weather along your shipment")
-    st.caption("National Weather Service endpoint forecasts and statewide alerts. Carrier routing is unknown, "
-               "and these conditions do not change the simulated delivery results. "
-               "Alerts are active now and may expire before the shipping date.")
+    st.subheader("Weather & Delivery Outlook")
+    st.caption("Live National Weather Service endpoint forecasts are separate from the modeled scenarios.")
     context = []
     for column, side, (state, point) in zip(st.columns(2), ("Origin", "Destination"), endpoints):
         snapshot = alerts.get(state)
         forecast = forecasts.get(point)
         periods = shipping_forecast(forecast, date)
         advisory = active_items(snapshot) if snapshot else []
-        with column.container(border=True):
+        with column.container(border=True, key=f"rw_panel_forecast_{side}"):
             st.markdown(f"**{side} · {state}**")
             if periods:
-                for period in periods:
-                    st.write(f"{period['period']} · {period['summary']}")
-                    precip = period["precip"]
-                    st.caption(f"Precipitation {precip if precip is not None else 'unknown'}"
-                               f"{'%' if precip is not None else ''} · "
-                               f"{period['temperature'] if period['temperature'] is not None else 'Temperature unknown'}"
-                               f"{'°' + period['unit'] if period['unit'] and period['temperature'] is not None else ''}"
-                               f" · Wind {period['wind'] or 'unknown'}")
-                    signals = weather_signals(period)
-                    if signals:
-                        st.caption(" · ".join(signals))
-                st.caption(f"Forecast for {date} · retrieved {forecast['retrieved']}")
-                st.markdown(f"[NWS point forecast]({forecast['source']})")
+                period = periods[0]
+                icon = forecast_icon(period["summary"])
+                temperature = (f"{period['temperature']}°{period['unit']}"
+                               if period['unit'] and period['temperature'] is not None else "Temperature unknown")
+                st.markdown(f'<div class="rw-forecast"><span class="rw-weather-icon" aria-hidden="true">{icon}</span>'
+                            f'<div><b>{escape(temperature)}</b><br>{escape(period["summary"])}</div></div>',
+                            unsafe_allow_html=True)
+                st.caption(period_detail(period))
+                signals = weather_signals(period)
+                if signals:
+                    st.caption(" · ".join(signals))
+                refreshed = timestamp(forecast['retrieved']).strftime('%b %d, %H:%M %Z')
+                st.markdown(f"Forecast for {date:%b %d} · Updated {refreshed} · [NWS]({forecast['source']})")
+                if len(periods) > 1:
+                    with st.expander("More forecast periods"):
+                        for extra in periods[1:]:
+                            st.write(f"{extra['period']} · {extra['summary']}")
+                            st.caption(period_detail(extra))
             elif forecast:
-                st.info("The shipping date is outside the available forecast. Historical seasonality remains in the simulation.")
+                st.info("The shipping date is outside the forecast range. See the simulated scenarios below.")
             else:
                 st.info("Endpoint forecast unavailable.")
-            if snapshot:
-                st.caption(f"NWS statewide alerts · retrieved {snapshot['retrieved']}")
-                if advisory:
-                    with st.expander(f"View statewide alerts ({len(advisory)} shown)"):
-                        for alert in advisory:
-                            st.warning(f"{alert['event']} · {alert['area']}")
-                else:
-                    st.write("No active alerts returned for this state.")
+            if advisory:
+                st.caption(f"{len(advisory)} statewide alerts shown in Current shipping conditions.")
+            elif snapshot:
+                st.caption("NWS returned no active statewide alerts.")
             else:
                 st.caption("Statewide alerts unavailable.")
         context.append({"side": side, "state": state, "periods": periods, "forecast": forecast,
                         "alert_snapshot": snapshot})
     st.session_state["education_conditions"] = {"shipment": shipment.copy(), "endpoints": context}
     st.session_state["education_alerts"] = alerts
+
+
+
+def forecast_icon(summary):
+    text = summary.casefold()
+    if any(word in text for word in ("snow", "blizzard", "flurr")):
+        return "❄"
+    if any(word in text for word in ("rain", "shower", "storm")):
+        return "☂"
+    if "wind" in text:
+        return "≋"
+    if "cloud" in text or "fog" in text:
+        return "☁"
+    return "☀" if "sun" in text or "clear" in text else "◌"
+
+
+def period_detail(period):
+    precip = period["precip"]
+    amount = f"{precip}%" if precip is not None else "unknown"
+    return f"Precipitation {amount} · Wind {period['wind'] or 'unknown'}"

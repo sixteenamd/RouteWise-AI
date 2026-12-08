@@ -37,10 +37,7 @@ def mean(values):
     return sum(values) / len(values) if values else None
 
 
-def metrics_and_charts(rows):
-    if not rows:
-        st.info("No shipments for the selected view. Analyze a shipment and save your decision to get started.")
-        return
+def metric_values(rows):
     paid = [row["paid"] for row in rows if row["paid"] is not None]
     actual = [row["actual_days"] for row in rows if row["actual_days"] is not None]
     promised = [row["on_time"] for row in rows if row["on_time"] is not None]
@@ -56,30 +53,50 @@ def metrics_and_charts(rows):
             col.metric(label, value, border=True)
     st.caption(f"Coverage · {len(actual)} with timestamped transit · {len(promised)} with comparable promises "
                f"· {len(paid)} with actual payments. Quote prices are excluded from spend.")
+
+
+def shipment_trends(rows):
+    if not rows:
+        st.caption("Trends appear after you save a shipping decision.")
+        return
+    st.subheader("Shipment trends")
     frame = pd.DataFrame(rows)
-    left, right = st.columns(2)
-    left.altair_chart(alt.Chart(frame).mark_bar(color="#35C4B8").encode(
-        x=alt.X("carrier:N", title="Carrier"), y=alt.Y("count():Q", title="Saved shipments"),
-        tooltip=["carrier:N", "count():Q"],
-    ).properties(title="Carrier usage", height=220).interactive())
-    right.altair_chart(alt.Chart(frame).mark_line(point=True, color="#669EFF").encode(
-        x=alt.X("month:O", title="Shipping month"), y=alt.Y("count():Q", title="Shipments"),
-        tooltip=["month:O", "count():Q"],
-    ).properties(title="Monthly shipping volume", height=220).interactive())
-    if paid:
-        st.altair_chart(alt.Chart(frame.dropna(subset=["paid"])).mark_bar(color="#35C4B8").encode(
+    names = ("Carrier usage", "Monthly volume", "Recorded spend", "Actual vs. modeled")
+    focus = st.selectbox("Show trend", names, key="rw_shipments_trend")
+    if focus == "Carrier usage":
+        chart = alt.Chart(frame).mark_bar(cornerRadiusEnd=5, color="#18776a").encode(
+            y=alt.Y("carrier:N", title=None, sort="-x"), x=alt.X("count():Q", title="Saved shipments",
+                                                               axis=alt.Axis(tickMinStep=1)),
+            tooltip=["carrier:N", "count():Q"],
+        )
+    elif focus == "Monthly volume":
+        chart = alt.Chart(frame).mark_line(point=True, color="#3067ae").encode(
+            x=alt.X("month:O", title="Shipping month"), y=alt.Y("count():Q", title="Shipments",
+                                                               axis=alt.Axis(tickMinStep=1)),
+            tooltip=["month:O", "count():Q"],
+        )
+    elif focus == "Recorded spend":
+        if frame["paid"].notna().sum() == 0:
+            st.info("Add an actual payment in Shipment details to see recorded spend.")
+            return
+        chart = alt.Chart(frame.dropna(subset=["paid"])).mark_bar(color="#18776a").encode(
             x=alt.X("month:O", title="Shipping month"), y=alt.Y("sum(paid):Q", title="Recorded USD"),
             tooltip=["month:O", alt.Tooltip("sum(paid):Q", format=".2f")],
-        ).properties(title="Recorded spending", height=210).interactive())
-    if actual:
-        st.altair_chart(alt.Chart(frame.dropna(subset=["actual_days"])).mark_point(filled=True).encode(
+        )
+    else:
+        if frame["actual_days"].notna().sum() == 0:
+            st.info("Record acceptance and delivery to compare actual transit against the simulation.")
+            return
+        chart = alt.Chart(frame.dropna(subset=["actual_days"])).mark_point(filled=True, size=68).encode(
             x=alt.X("modeled_days:Q", title="Synthetic modeled days"),
             y=alt.Y("actual_days:Q", title="Recorded transit days"),
             color="carrier:N", tooltip=["carrier:N", "actual_days:Q", "modeled_days:Q"],
-        ).properties(title="Actual versus modeled transit", height=240).interactive())
+        )
+    st.altair_chart(chart.properties(height=230, title=focus).interactive())
 
 
 st.title("My Shipments")
+st.caption("Manage saved decisions, record what happened, and review shipping performance.")
 personal, tracking_tab, research = st.tabs(["Overview", "Tracking", "Industry Research"])
 store = viewer_history()
 try:
@@ -92,8 +109,13 @@ try:
         selected = st.selectbox("Filter by carrier", [None, *carriers],
                                 format_func=lambda carrier: carrier or "All carriers")
         shown = [row for row in records if not selected or row["carrier"] == selected]
-        metrics_and_charts([shipment_facts(row, tracking) for row in shown])
-        render_history(store, selected)
+        facts = [shipment_facts(row, tracking) for row in shown]
+        metric_values(facts)
+        history, trends = st.columns([3, 2])
+        with history:
+            render_history(store, selected, tracking)
+        with trends.container(border=True, key="rw_panel_trends"):
+            shipment_trends(facts)
 except (OSError, ValueError, sqlite3.Error):
     st.error("Private shipment history is unavailable.")
 with research:

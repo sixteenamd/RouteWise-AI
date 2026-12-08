@@ -56,7 +56,8 @@ def model_comparison(models, shipment, origin, destination, selected, weather):
 
 
 def service_name(carrier, service):
-    return f"{'FedEx' if carrier == 'FEDEX' else carrier} {service.replace('_', ' ').title()}"
+    name = "2nd Day Air" if service == "2ND_DAY_AIR" else service.replace("_", " ").title()
+    return f"{'FedEx' if carrier == 'FEDEX' else carrier} {name}"
 
 
 def quote_service_key(quote):

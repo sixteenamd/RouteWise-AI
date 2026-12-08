@@ -140,8 +140,8 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
     ]
     assert {item["carrier"] for item in app.session_state["education_result"]["options"]} == {"USPS", "UPS", "FEDEX"}
     assert any("Synthetic-data simulation" in item.value for item in app.warning)
-    assert len(app.metric) == 6
-    assert any(item.label == "Illustrative arrival window" for item in app.metric)
+    assert len(app.metric) == 4
+    assert any("Illustrative arrival" in item.value for item in app.markdown)
     app.switch_page("app_pages/carrier_rates.py").run()
     assert any(expander.label == "Add an Actual Carrier Quote" for expander in app.expander)
     assert "Origin ZIP: 90210" in app.code[0].value

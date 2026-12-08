@@ -1,5 +1,7 @@
 import os
 import sqlite3
+from base64 import b64encode
+from pathlib import Path
 
 import skops.io
 import streamlit as st
@@ -17,10 +19,19 @@ from src.us_simulation.lab import load_simulation
 from src.offline_shipping_guidance import guide
 from src.state import get_saved_quotes, get_saved_shipment
 
+MARK = Path(__file__).resolve().parents[1] / "assets/routewise-mark.png"
 st.title("Ask RouteWise")
+PROMPTS = (
+    "Why did RouteWise recommend this carrier?",
+    "Which carrier would be faster?",
+    "What happens if there is a snowstorm?",
+    "What did I pay last time?",
+    "Which carrier have I used most often?",
+    "Are there any USPS delays?",
+)
 
 def render_message(role, message):
-    with st.chat_message(role):
+    with st.chat_message(role, avatar=str(MARK) if role == "assistant" else None):
         status, link, note = message.partition(USPS_SOURCE)
         if role == "assistant" and link and status == f"{USPS_UNCHECKED}\n":
             st.text(USPS_UNCHECKED)
@@ -29,7 +40,13 @@ def render_message(role, message):
             if note.strip():
                 st.text(note.strip())
         else:
-            st.text(message)
+            lines = message.splitlines()
+            sources = [line for line in lines if role == "assistant" and
+                       line.startswith("https://www.usps.com/business/prices/") and
+                       line.endswith(".csv") and line.isascii() and not any(ch.isspace() for ch in line)]
+            st.text("\n".join(line for line in lines if line not in sources))
+            for source in sources:
+                st.link_button("USPS retail price table", source, icon=":material/open_in_new:")
 
 
 def setting(key):
@@ -53,13 +70,19 @@ if key:
     st.caption("RouteWise answers from local tools. Opt in to send only the question text to OpenAI for routing.")
     use_ai = st.checkbox("Use OpenAI to interpret this question")
 else:
-    st.caption("Offline shipping guidance. Online AI is disabled.")
+    st.caption("Offline shipping guidance · Models, saved history and public advisories. Online AI is disabled.")
     use_ai = False
 shipment = get_saved_shipment()
 quotes = get_saved_quotes()
 if shipment:
-    st.caption(f"Current shipment · {shipment['origin_zip']} → {shipment['destination_zip']}"
-               f" · {shipment['weight']:g} lb · {shipment['priority']}")
+    icon = b64encode(MARK.read_bytes()).decode("ascii")
+    st.markdown(
+        f'<div class="rw-context"><img alt="" src="data:image/png;base64,{icon}"><strong>Current shipment</strong>'
+        f'{shipment["origin_zip"]} → {shipment["destination_zip"]} · {shipment["weight"]:g} lb · {shipment["priority"]}</div>',
+        unsafe_allow_html=True,
+    )
+else:
+    st.page_link("app_pages/shipment_input.py", label="Plan a shipment to ask about its results")
 guaranteed = st.session_state.get("guaranteed_only", False)
 store = viewer_history()
 result = st.session_state.get("education_result")
@@ -70,14 +93,20 @@ if st.session_state.get("guidance_context") != context:
     st.session_state["guidance_context"] = context
     st.session_state["guidance_messages"] = []
     st.session_state["guidance_topic"] = None
-if st.button("Clear conversation"):
+if st.session_state["guidance_messages"] and st.button("Clear conversation", type="tertiary"):
     st.session_state["guidance_messages"] = []
     st.session_state["guidance_topic"] = None
 
 for role, message in st.session_state["guidance_messages"]:
     render_message(role, message)
 
-question = st.chat_input("Ask about shipping or U.S. research", max_chars=500)
+prompt = None
+with st.expander("Suggested questions", expanded=not st.session_state["guidance_messages"]):
+    for column, questions in zip(st.columns(2), (PROMPTS[:3], PROMPTS[3:])):
+        for question in questions:
+            if column.button(question):
+                prompt = question
+question = st.chat_input("Ask about shipping or U.S. research", max_chars=500) or prompt
 if question and question.strip():
     prior = st.session_state["guidance_topic"]
     topic = classify(question, key=key, ledger=ledger, cap=cap, approved=True) if use_ai else None

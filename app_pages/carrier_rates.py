@@ -4,8 +4,8 @@ import pandas as pd
 import streamlit as st
 
 from src.quote_parser import extract_quote
-from src.education.prediction import SYNTHETIC_NOTICE, cheapest_details, option_key, price_matches, rank_options, service_name
-from src.education.pricing import price_label
+from app_pages.premium_comparison import compare, decision_hero, render_carriers, render_preference, services_table
+from src.education.prediction import SYNTHETIC_NOTICE, option_key
 
 from src.carrier_quotes import CARRIER_TOOLS, CONDITIONS, ESTIMATE_TYPES, GUARANTEES, RESTRICTED_TIERS, compare_quotes, create_quote
 from src.state import get_saved_quotes, get_saved_shipment, save_quotes, shipment_summary
@@ -14,16 +14,9 @@ st.title("Carrier Comparison")
 st.caption("U.S. Shipping Planner")
 st.info("Live carrier quotes aren’t available yet. Enter quotes you obtained yourself. RouteWise AI does not verify prices, delivery estimates or guarantees.")
 
-carrier_identity = {"USPS": ("#173A6B", "Postal Service"), "UPS": ("#5D3A18", "Parcel delivery"),
-                    "FedEx": ("#513381", "Parcel delivery")}
-for column, (carrier, url) in zip(st.columns(3), CARRIER_TOOLS.items()):
-    color, caption = carrier_identity[carrier]
-    with column.container(border=True):
-        st.markdown(f"<strong style='color:{color};background:#FFFFFF;padding:.15rem .35rem;"
-                    f"border-radius:.25rem;font-size:1.2rem'>{carrier}</strong>",
-                    unsafe_allow_html=True)
-        st.caption(caption)
-        st.link_button(f"{carrier} calculator", url)
+with st.expander("Official carrier calculators"):
+    for column, (carrier, url) in zip(st.columns(3), CARRIER_TOOLS.items()):
+        column.link_button(f"{carrier} calculator", url)
 
 shipment = get_saved_shipment()
 if shipment is None:
@@ -94,39 +87,17 @@ result = st.session_state.get("education_result")
 if result and result["shipment"] == shipment:
     options = result["options"]
     quotes = get_saved_quotes()
+    ranked, reason, prices = compare(result, quotes)
+    winner = next(iter(ranked), None)
+    decision_hero(result, winner, reason, prices)
     st.warning(SYNTHETIC_NOTICE)
-    descriptions = {
-        "Cheapest": "Compare eligible entered quotes or available USPS retail ranges.",
-        "Fastest": "Compare clear-weather model durations.",
-        "Balanced": "Weigh modeled duration and deadline risk, with comparable prices where available.",
-    }
-    ranked = {}
-    for column, (preference, description) in zip(st.columns(3), descriptions.items()):
-        ranked[preference], reason = rank_options(options, quotes, shipment | {"priority": preference}, None)
-        winner = next(iter(ranked[preference]), None)
-        with column.container(border=True):
-            st.markdown(f"**{preference}**")
-            st.write(service_name(*option_key(winner)) if winner else "No overall cheapest")
-            st.caption(description)
-            st.caption(reason)
-    if shipment["priority"] == "Cheapest":
-        for detail in cheapest_details(options, quotes, shipment):
-            st.text(detail)
-    matches = price_matches(options, quotes, shipment)
-    ranks = {option_key(item): rank for rank, item in enumerate(ranked[shipment["priority"]], 1)}
-    st.caption(f"Saved preference · {shipment['priority']}")
-    st.table([
-        {
-            "Rank": str(ranks[option_key(option)]) if option_key(option) in ranks else "—",
-            "Modeled service": service_name(*option_key(option)),
-            "Clear-weather duration (days)": round(option["normal"]["days"], 1),
-            "Synthetic deadline-miss risk": f"{option['normal']['delay_risk']:.1%}",
-            "USPS retail estimate": price_label(option.get("retail")),
-            "Comparable price (user-entered)": (
-                f"${matches[option_key(option)][1]:.2f}" if option_key(option) in matches else "Unknown"
-            ),
-        } for option in sorted(options, key=lambda item: ranks.get(option_key(item), len(options) + 1))
-    ])
+    render_preference(shipment, "carriers")
+    selected = render_carriers(result, quotes, ranked, prices, winner, "carriers")
+    result["selected"] = option_key(selected)
+    with st.expander("Compare All Services"):
+        st.table(services_table(options, ranked, prices))
+    st.page_link("app_pages/ml_predictions.py", label="Explore weather and save your choice",
+                 icon=":material/arrow_forward:")
 else:
     st.caption("Analyze the shipment to see modeled recommendations. Manual comparison is available below.")
 
