@@ -84,3 +84,16 @@ The larger dataset changes pricing context and adds ZIP proxies. It supplies no 
 | Simulated late rate | 26.9% | 56.1% |
 
 The late class gets much more common under stress, so average precision across the two cohorts has a different baseline. Meanwhile, interval coverage and Brier score worsen under the altered assumptions. These data support evaluation of the simulator and software. Real-world accuracy remains unknown until shipment outcomes and point-in-time predictors can be obtained and independently evaluated.
+
+### Experimental refit on 120,000 scenarios
+
+An offline comparison also reused the existing training pipeline with seed 182071, 30,000 rows per year, and `public_profile=true`. The trainer fitted on 2022, calibrated on 2023, compared duration models on 2024, and opened 2025 holdout after selection. This experiment uses the trainer’s existing cohorts. The export’s `split` column remains a suggested alternative for future experiments. Price fields and new ZIP fields were excluded from model features.
+
+Ridge had 0.917 days selection MAE, compared with 0.927 for the random forest. The candidate used ridge for duration and the existing calibrated logistic pipeline for delay. On the synthetic holdout, duration MAE was 0.931 days, interval coverage was 89.5%, delay Brier was 0.147, and average precision was 0.644. These are close to the results from the pinned bundle on the same ordinary holdout.
+
+The trainer’s separate, more severe stress cohort used 1.8× weather, 24% disruption and 1.4 days of additional slowdown. Candidate MAE rose to 2.552 days and interval coverage fell to 46.7%. Its delay Brier score of 0.480 was worse than the 0.475 training late-rate baseline. The current app bundle remains in use. The offline refit report can be shared with the dataset without distributing the model artifact.
+
+```bash
+printf '%s\n' '{"seed":182071,"rows_per_period":30000,"public_profile":true}' > artifacts/hybrid/training_config.json
+python -m src.us_simulation.train artifacts/hybrid-refit --config artifacts/hybrid/training_config.json
+```
