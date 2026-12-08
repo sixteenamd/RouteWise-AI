@@ -138,8 +138,8 @@ def render_tracking(store, shipments):
             except (ValueError, OSError, sqlite3.Error) as error:
                 st.error(str(error) if isinstance(error, ValueError) else "Could not save the reported delivery.")
             else:
-                st.session_state["summit_outcome_saved"] = True
-                st.rerun()
+                updated = True
+                st.success("Recorded outcomes updated. Original estimates and predictions were preserved.")
     with st.expander("Import reported tracking events"):
         with st.form("import_tracking_events"):
             pasted = st.text_area("Paste timestamp,status rows", placeholder="2026-12-01T15:15:00Z,Accepted",
@@ -155,6 +155,17 @@ def render_tracking(store, shipments):
         record = next(row for row in tracking_records(store) if row["id"] == record["id"])
     events = (*verified, *record["events"])
     with timeline:
+        recorded = {event["status"] for event in events}
+        if linked:
+            recorded.add("Planned")
+        stages = ("Planned", "Accepted", "In transit", "Out for delivery", "Delivered")
+        chips = "".join(
+            '<li class="' + ("recorded" if stage in recorded else "unknown") + '">' + stage
+            + "<small>" + ("Recorded" if stage in recorded else "No evidence") + "</small></li>"
+            for stage in stages
+        )
+        st.markdown(f'<ol class="rw-tracking-stages" aria-label="Shipment lifecycle">{chips}</ol>',
+                    unsafe_allow_html=True)
         if events:
             render_timeline(events)
             with st.expander("Recorded event data"):

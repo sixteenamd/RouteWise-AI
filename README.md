@@ -60,3 +60,9 @@ paired synthetic evaluation, see [Public shipping data](PUBLIC_SHIPPING_DATA.md)
 
 For interval-based requested delivery dates and the optional academic dataset v3,
 see [Customer delivery deadlines](DELIVERY_DEADLINES.md).
+
+## Presentation and academic submission
+
+- [Presentation walkthrough and recovery steps](DEMO_GUIDE.md)
+- [Manual OpenAI setup and budget controls](API_SETUP.md)
+- [Academic dataset, validation and reproduction](ACADEMIC_SUBMISSION.md)

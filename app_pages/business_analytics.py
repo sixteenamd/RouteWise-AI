@@ -10,7 +10,7 @@ import streamlit as st
 
 from app_pages.education_history import demo_controls, render_history, viewer_history
 from app_pages.education_tracking import render_tracking
-from app_pages.industry_research import industry_research
+from app_pages.education_route_map import map_boundaries
 from src.education.analytics import history_facts, history_insights, observed_export, present
 from src.education.prediction import service_name
 from src.education.tracking import tracking_records
@@ -74,6 +74,17 @@ def metric_values(rows):
         st.caption(f"Mean recorded payment less original estimate: ${mean(differences):+.2f} across {len(differences)} paired records.")
 
 
+def destination_map(frame):
+    counts = frame["destination"].value_counts().to_dict()
+    features = [feature | {"properties": feature["properties"] | {
+        "count": counts.get(feature["properties"]["state"], 0),
+    }} for feature in map_boundaries()["features"]]
+    return alt.Chart(alt.InlineData(values=features)).mark_geoshape(stroke="#ffffff", strokeWidth=.7).encode(
+        color=alt.Color("properties.count:Q", title="Shipments", scale=alt.Scale(scheme="teals")),
+        tooltip=[alt.Tooltip("properties.state:N", title="Destination"), alt.Tooltip("properties.count:Q", title="Shipments")],
+    ).project(type="albersUsa")
+
+
 def shipment_trends(rows):
     if not rows:
         st.caption("Trends appear after selecting saved shipments.")
@@ -101,8 +112,7 @@ def shipment_trends(rows):
             (bar.encode(x=alt.X("mean(actual_days):Q", title="Mean recorded days"), y="carrier:N",
                         tooltip=["carrier:N", "mean(actual_days):Q", "valid(actual_days):Q"]),
              "Recorded transit by carrier", "actual_days"),
-            (bar.encode(x=alt.X("count():Q", title="Shipments"), y=alt.Y("destination:N", sort="-x"),
-                        tooltip=["destination:N", "count():Q"]), "Top destinations", None),
+            (destination_map(frame), "Shipment destinations", None),
         )
     else:
         frame["deadline_outcome"] = frame["customer_on_time"].map({True: "Met", False: "Missed"}).fillna("Unknown")
@@ -118,7 +128,9 @@ def shipment_trends(rows):
                          tooltip=["month:O", "mean(absolute_error):Q", "valid(absolute_error):Q"]),
              "Prediction error over time", "absolute_error"),
         )
-    for column, (chart, title, field) in zip(st.columns(2) * ((len(charts) + 1) // 2), charts):
+    columns = st.columns(2)
+    for index, (chart, title, field) in enumerate(charts):
+        column = columns[index % 2]
         with column:
             if field is not None and not frame[field].notna().any():
                 st.caption(f"{title} · Add recorded evidence to see this chart.")
@@ -133,12 +145,13 @@ st.caption("Review spending, delivery performance, and recorded tracking events.
 demo_controls()
 if st.session_state.pop("summit_outcome_saved", False):
     st.success("Recorded outcomes updated. Original estimates and predictions were preserved.")
-personal, tracking_tab, research = st.tabs(["Overview", "Tracking", "Industry Research"])
+personal, tracking_tab = st.tabs(["Overview", "Tracking"])
 store = viewer_history()
 try:
     records = store.records()
     with tracking_tab:
         render_tracking(store, records)
+    records = store.records()
     tracking = tracking_records(store)
     with personal:
         shown, facts = filter_rows(records, history_facts(records, tracking))
@@ -159,5 +172,3 @@ try:
                 st.caption("Includes completed timestamp pairs and package attributes. No tracking identifiers, ZIP codes or modeled outcomes.")
 except (OSError, ValueError, sqlite3.Error):
     st.error("Private shipment history is unavailable.")
-with research:
-    industry_research()

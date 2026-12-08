@@ -171,7 +171,7 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
     app.switch_page("app_pages/business_analytics.py").run()
     assert not app.exception
     assert app.title[0].value == "My Shipments"
-    assert [tab.label for tab in app.tabs] == ["Overview", "Tracking", "Industry Research"]
+    assert [tab.label for tab in app.tabs] == ["Overview", "Tracking"]
     assert any(metric.label == "Recorded spend" and metric.value == "$12.25" for metric in app.metric)
     assert any(metric.label == "Avg. actual transit" and metric.value == "—" for metric in app.metric)
 

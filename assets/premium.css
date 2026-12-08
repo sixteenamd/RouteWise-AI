@@ -113,3 +113,15 @@
 @media(max-width:720px) {
   .st-key-rw_shipment_intelligence [data-testid=stDeckGlJsonChart] { zoom:.58; }
 }
+
+.st-key-delivery_section [role=radiogroup] { gap:.4rem; }
+.st-key-delivery_section [role=radiogroup] label {
+  background:white; border:1px solid var(--rw-line); border-radius:10px; padding:.42rem .65rem;
+}
+.st-key-delivery_section [role=radiogroup] label:has(input:checked) { background:#deefe9; border-color:#398d80; }
+.rw-tracking-stages {
+  list-style:none; display:flex; flex-wrap:wrap; gap:.45rem; margin:0 0 1rem; padding:0;
+}
+.rw-tracking-stages li { border-radius:8px; padding:.35rem .62rem; background:#eef1f3; color:#4a5a68; font-size:.8rem; }
+.rw-tracking-stages li.recorded { background:#dcefe8; color:#125247; font-weight:650; }
+.rw-tracking-stages small { display:block; font-size:.72rem; font-weight:400; }

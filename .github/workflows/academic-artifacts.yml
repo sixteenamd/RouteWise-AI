@@ -1,0 +1,40 @@
+name: Academic submission artifacts
+
+on:
+  pull_request:
+    paths:
+      - scripts/package_academic_submission.py
+      - .github/workflows/academic-artifacts.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Verify and package academic and demo datasets
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install reproducible dataset dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Regenerate and verify archives
+        run: python -m scripts.package_academic_submission --output "$RUNNER_TEMP/submission"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: routewise-academic-dataset-v3
+          path: ${{ runner.temp }}/submission/routewise-academic-dataset-v3.zip
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summit-goods-fictional-demo
+          path: ${{ runner.temp }}/submission/summit-goods-fictional-demo.zip
+          if-no-files-found: error
+          retention-days: 90
