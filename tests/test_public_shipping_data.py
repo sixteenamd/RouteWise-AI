@@ -26,9 +26,10 @@ SHIPMENT = {
 
 def entered_quote(carrier, service, amount, shipment=SHIPMENT, **conditions):
     tender = {"tender": "Drop-off", "destination_type": "Residential"} | conditions
+    ship_date = shipment["shipping_date"]
     return create_quote(
         carrier=carrier, service=service, total_text=amount, complete_total=True,
-        shipping_date=shipment["shipping_date"], obtained=date.today(), guarantee=GUARANTEES[0],
+        shipping_date=ship_date, obtained=ship_date, today=ship_date, guarantee=GUARANTEES[0],
         estimate_type=ESTIMATE_TYPES[0], shipment=shipment, package_confirmed=True, pricing_tier="Retail",
         discounts="None", surcharges="None", **tender,
     )
