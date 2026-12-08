@@ -2,7 +2,7 @@
 
 import json
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
@@ -79,19 +79,19 @@ def generate_demo():
         if index >= 246:  # Two label-only December shipments.
             continue
         # Daytime acceptance scans and destination-local outcome dates for the fictional lanes.
-        accepted = pd.Timestamp(ship, tz="UTC") + pd.Timedelta(hours=17)
+        accepted = datetime.combine(ship, time(17), timezone.utc)
         events = parcel["events"]
         events.append({"timestamp": accepted.isoformat(), "status": "Accepted"})
         if index >= 240:
-            events.append({"timestamp": (accepted + pd.Timedelta(hours=9)).isoformat(), "status": "In transit"})
+            events.append({"timestamp": (accepted + timedelta(hours=9)).isoformat(), "status": "In transit"})
             continue
         hours = max(22, round(24 * (days + rng.gauss(.22, 1.16) + (1.7 if index % 15 == 0 else 0))))
-        delivered = accepted + pd.Timedelta(hours=hours)
+        delivered = accepted + timedelta(hours=hours)
         events.extend({"timestamp": timestamp.isoformat(), "status": status} for timestamp, status in (
-            (accepted + pd.Timedelta(hours=10), "In transit"),
-            (delivered - pd.Timedelta(hours=3), "Out for delivery"), (delivered, "Delivered"),
+            (accepted + timedelta(hours=10), "In transit"),
+            (delivered - timedelta(hours=3), "Out for delivery"), (delivered, "Delivered"),
         ))
-        local = delivered.tz_convert(ZoneInfo(ZONES[record["destination_state"]]))
+        local = delivered.astimezone(ZoneInfo(ZONES[record["destination_state"]]))
         record["actual_delivery"] = local.date().isoformat()
         record["delivery_local_at"] = local.isoformat()
     return {"version": 1, "profile": PROFILE, "as_of": AS_OF.isoformat(), "seed": SEED,

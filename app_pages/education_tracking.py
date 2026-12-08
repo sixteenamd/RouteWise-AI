@@ -160,4 +160,4 @@ def render_tracking(store, shipments):
             with st.expander("Recorded event data"):
                 st.table(events)
         else:
-            st.info("Planned · No carrier acceptance or delivery evidence recorded.")
+            st.info("No events recorded. Planned until carrier acceptance is recorded.")
