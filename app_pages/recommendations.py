@@ -1,7 +1,9 @@
 import os
 import sqlite3
 from base64 import b64encode
+from hashlib import sha256
 from pathlib import Path
+from uuid import uuid4
 
 import skops.io
 import streamlit as st
@@ -10,8 +12,10 @@ from streamlit.errors import StreamlitSecretNotFoundError
 from app_pages.education_advisories import current_alerts
 from app_pages.education_history import viewer_history
 from src.education.advisories import USPS_INDUSTRY_NOTICES, USPS_SOURCE, fresh
+from src.education.assistant_history import HISTORY_INTENTS
+from src.education.demo_history import AS_OF, PROFILE
 from src.education.assistant import USPS_UNCHECKED, answer as tool_answer, offline_intent
-from src.education.openai_intent import classify
+from src.education import openai_intent as ai
 from src.education.prediction import model_comparison
 from src.education.tracking import tracking_records
 from src.us_simulation.lab import load_simulation
@@ -22,17 +26,26 @@ from src.state import get_saved_quotes, get_saved_shipment
 MARK = Path(__file__).resolve().parents[1] / "assets/routewise-mark.png"
 st.title("Ask RouteWise")
 PROMPTS = (
-    "Why did RouteWise recommend this carrier?",
-    "Which carrier would be faster?",
+    "Why did you recommend this carrier for my current shipment?",
     "What is the cheapest option that meets my deadline?",
     "What happens if there is a snowstorm?",
-    "What did I pay last time?",
-    "Which carrier have I used most often?",
+    "How much did I spend on shipping last month?",
+    "What did I pay the last time I sent a similar package to Denver?",
+    "How can I reduce shipping costs without sacrificing delivery performance?",
+    "How accurate have RouteWise's delivery predictions been?",
+    "Which packages are still in transit?",
     "Are there any USPS delays?",
 )
+DEMO_NOTICE = f"Fictional demonstration history · {PROFILE}"
+HISTORY_TOOLS = {*HISTORY_INTENTS, "similar", "history", "cost", "actual_transit", "transit_comparison",
+                 "most_used", "spending", "tracking", "missed_customer_deadlines"}
+
 
 def render_message(role, message):
     with st.chat_message(role, avatar=str(MARK) if role == "assistant" else None):
+        if role == "assistant" and message.startswith(DEMO_NOTICE + "\n"):
+            st.caption(DEMO_NOTICE)
+            message = message.partition("\n")[2]
         status, link, note = message.partition(USPS_SOURCE)
         if role == "assistant" and link and status == f"{USPS_UNCHECKED}\n":
             st.text(USPS_UNCHECKED)
@@ -59,20 +72,34 @@ def setting(key):
         return ""
 
 
-approved = setting("ROUTEWISE_AI_ENABLED") == "true"
-ledger = setting("ROUTEWISE_AI_BUDGET_DB") if approved else ""
-try:
-    cap = int(setting("ROUTEWISE_AI_CAP_CENTS")) if approved else 0
-except (TypeError, ValueError):
-    cap = 0
-key = setting("OPENAI_API_KEY") if approved and ledger and 1 <= cap <= 1000 else ""
-
-if key:
-    st.caption("RouteWise answers from local tools. Opt in to send only the question text to OpenAI for routing.")
-    use_ai = st.checkbox("Use OpenAI to interpret this question")
-else:
-    st.caption("Offline shipping guidance · Models, saved history and public advisories. Online AI is disabled.")
-    use_ai = False
+settings = ai.load_settings(setting)
+connection = ai.OFFLINE
+use_ai = False
+if settings.ready:
+    config_id = sha256(f"{settings.key}:{settings.model}:{settings.ledger}:{settings.cap}".encode()).hexdigest()
+    if st.session_state.get("routewise_ai_config") != config_id:
+        st.session_state["routewise_ai_config"] = config_id
+        st.session_state["routewise_ai_state"] = ai.UNVERIFIED
+        st.session_state["routewise_ai_session"] = uuid4().hex
+        st.session_state.pop("routewise_ai_opt_in", None)
+    ai_session = st.session_state["routewise_ai_session"]
+    if st.button("Test OpenAI connection", help="This sends one minimal billable request. Continue only when authorized."):
+        with st.spinner("Testing OpenAI with a minimal request…"):
+            try:
+                ai.test_connection(settings, ai_session, uuid4().hex)
+                st.session_state["routewise_ai_state"] = ai.ONLINE
+            except ai.Unavailable as error:
+                st.session_state["routewise_ai_state"] = error.state
+                st.warning(str(error))
+    connection = st.session_state["routewise_ai_state"]
+    if connection == ai.ONLINE:
+        use_ai = st.checkbox("Use OpenAI for this conversation", key="routewise_ai_opt_in",
+                             help="Sends shipping keywords and the selected tool name. Shipment data stays local.")
+elif settings.enabled:
+    st.caption("Check the API key, model and spending-cap settings to configure OpenAI.")
+status_holder = st.empty()
+status_holder.caption(connection)
+st.caption("Ask about your shipment, saved delivery decisions, public weather, or recorded shipping performance.")
 shipment = get_saved_shipment()
 quotes = get_saved_quotes()
 if shipment:
@@ -88,6 +115,8 @@ else:
     st.page_link("app_pages/shipment_input.py", label="Plan a shipment to ask about its results")
 guaranteed = st.session_state.get("guaranteed_only", False)
 store = viewer_history()
+if store.demo:
+    st.info(DEMO_NOTICE)
 result = st.session_state.get("education_result")
 if result and result["shipment"] != shipment:
     result = None
@@ -105,15 +134,26 @@ for role, message in st.session_state["guidance_messages"]:
 
 prompt = None
 with st.expander("Suggested questions", expanded=not st.session_state["guidance_messages"]):
-    for column, questions in zip(st.columns(2), (PROMPTS[:3], PROMPTS[3:])):
+    for column, questions in zip(st.columns(2), (PROMPTS[::2], PROMPTS[1::2])):
         for question in questions:
             if column.button(question):
                 prompt = question
 question = st.chat_input("Ask about shipping or U.S. research", max_chars=500) or prompt
 if question and question.strip():
     prior = st.session_state["guidance_topic"]
-    topic = classify(question, key=key, ledger=ledger, cap=cap, approved=True) if use_ai else None
-    topic = topic or offline_intent(question, prior)
+    topic = offline_intent(question, prior)
+    request_id = uuid4().hex
+    used_online = False
+    if use_ai:
+        try:
+            with st.spinner("Choosing a shipping analysis…"):
+                suggested = ai.choose_tool(settings, ai_session, request_id + ":route", question, prior)
+            topic = suggested if topic == "general" else topic
+            used_online = True
+        except ai.Unavailable as error:
+            st.session_state["routewise_ai_state"] = error.state
+            status_holder.caption(error.state)
+            st.warning(str(error))
     response = None
     if topic != "general":
         relevant = (result["origin"], result["destination"]) if result else ()
@@ -139,23 +179,33 @@ if question and question.strip():
                 raise ValueError("Prediction unavailable.") from None
 
         records, tracking = [], []
-        if topic in ("similar", "history", "cost", "actual_transit", "transit_comparison", "most_used", "spending", "tracking"):
+        if topic in HISTORY_TOOLS:
             try:
                 records = store.records()
-                if topic in ("tracking", "actual_transit", "transit_comparison"):
+                if topic in (*HISTORY_INTENTS, "tracking", "actual_transit", "transit_comparison"):
                     tracking = tracking_records(store)
-            except (OSError, sqlite3.Error):
+            except (OSError, ValueError, sqlite3.Error):
                 response = "Your shipment history is unavailable."
         if response is None:
             conditions = st.session_state.get("education_conditions") or {}
             response = tool_answer(
                 topic, question, records=records, shipment=shipment, result=result,
                 quotes=quotes, alerts=alerts, usps_note=st.session_state.get("education_usps_note", ""),
-                predict=reevaluate, tracking=tracking,
+                predict=reevaluate, tracking=tracking, today=AS_OF if store.demo else None,
                 conditions=conditions["endpoints"] if conditions.get("shipment") == shipment and conditions else (),
             )
     if response is None:
         topic, response = guide(question, prior, shipment, quotes, guaranteed)
+    if used_online and topic != "usps":
+        try:
+            with st.spinner("Organizing the verified results…"):
+                response = ai.describe_result(settings, ai_session, request_id + ":describe", topic, response)
+        except ai.Unavailable as error:
+            st.session_state["routewise_ai_state"] = error.state
+            status_holder.caption(error.state)
+            st.warning(str(error))
+    if store.demo:
+        response = f"{DEMO_NOTICE}\n{response}"
     st.session_state["guidance_topic"] = topic
     st.session_state["guidance_messages"] = (
         st.session_state["guidance_messages"] + [("user", question), ("assistant", response)]

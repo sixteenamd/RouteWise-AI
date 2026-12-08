@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 from src.education.advisories import USPS_SOURCE, active_items, fresh
 from src.education.analytics import shipment_facts
+from src.education.assistant_history import HISTORY_INTENTS, historical_answer, history_intent
 from src.education.deadline import arrival_window, deadline_note, observed_deadline_status
 from src.education.history import search, similar
 from src.education.prediction import (
@@ -15,7 +16,7 @@ from src.education.pricing import option_estimate, price_label
 
 INTENTS = (
     "weather", "usps", "snow", "weather_scenario", "prediction", "recommendation", "similar", "cost", "history",
-    "customer_deadline", "missed_customer_deadlines", "actual_transit", "transit_comparison", "pricing", "most_used", "spending", "tracking", "lowest_risk", "general",
+    *HISTORY_INTENTS, "customer_deadline", "missed_customer_deadlines", "actual_transit", "transit_comparison", "pricing", "most_used", "spending", "tracking", "lowest_risk", "general",
 )
 STATE_NAMES = dict(zip(
     ("AZ", "CA", "CO", "FL", "GA", "IL", "MA", "NC", "NY", "OH", "TX", "WA"),
@@ -73,6 +74,9 @@ def weather_scenario(text):
 
 def offline_intent(text, prior=None):
     question = text.casefold()
+    history_topic = history_intent(question)
+    if history_topic:
+        return history_topic
     if POSTAL_CARRIER.search(question) and SERVICE_PROBLEM.search(question) and not re.search(
         r"\b(?:modeled|simulated|synthetic|scenario)\b", question
     ):
@@ -86,7 +90,7 @@ def offline_intent(text, prior=None):
     ) and re.search(r"\b(?:deadline|requested delivery date)\b", question):
         return "missed_customer_deadlines"
     if BY_DATE.search(question) or SHIFT.search(question) or re.search(
-        r"\b(?:my deadline|requested delivery|deliver by|delivery date|expedited service)\b", question
+        r"\b(?:my deadline|requested delivery|requested date|deliver by|delivery date|expedited service)\b", question
     ):
         return "customer_deadline"
     if any(word in question for word in ("alert", "weather", "storm", "disruption", "closure")):
@@ -123,7 +127,9 @@ def offline_intent(text, prior=None):
 
 
 def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict,
-           tracking=(), conditions=()):
+           tracking=(), conditions=(), today=None):
+    if intent in HISTORY_INTENTS:
+        return historical_answer(intent, question.casefold(), records, tracking, shipment, today)
     if intent == "usps":
         note = f"\nYour saved advisory note is unverified. {usps_note}" if usps_note else ""
         return f"{USPS_UNCHECKED}\n{USPS_SOURCE}{note}"
