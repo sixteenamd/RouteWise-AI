@@ -212,6 +212,7 @@ def render_shipment_map(shipment, endpoints, forecasts=None, option=None):
         if start == end:
             markers = [map_pin(start, f"Origin and destination · {origin}", ORIGIN)]
         alert_rows = []
+        forecast_layer = False
         if layer == "Radar":
             try:
                 png, when = cached_radar()
@@ -233,13 +234,16 @@ def render_shipment_map(shipment, endpoints, forecasts=None, option=None):
                                         data={"type": "FeatureCollection", "features": features},
                                         get_fill_color=[225, 130, 30, 78], get_line_color=[158, 78, 16],
                                         line_width_min_pixels=1.5))
-            st.caption(f"{len(alert_rows)} active endpoint alerts · Amber indicates official warning/advisory polygons."
-                       if alert_rows else "No active alerts were found for the checked ZIP-area centers.")
+            if alert_rows:
+                st.caption(f"{len(alert_rows)} active endpoint alerts · Amber indicates official warning/advisory polygons.")
+            elif failed < len(endpoints):
+                st.caption("No active alerts were found for the checked ZIP-area centers.")
             if failed:
                 st.caption(f"NWS alert data unavailable for {failed} endpoint{'s' if failed > 1 else ''}.")
         elif layer in ("Temperature", "Precipitation", "Wind"):
             weather, label = weather_values(layer, start, end, periods, stage)
             layers.extend(weather)
+            forecast_layer = bool(weather)
             st.caption(label + (" · Blue ring marks the forecast endpoint." if weather else ""))
         elif periods:
             st.caption(f"NWS forecast · {periods[0]['period']} · {periods[0]['summary']}")
@@ -262,13 +266,35 @@ def render_shipment_map(shipment, endpoints, forecasts=None, option=None):
         event = st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_provider=None, map_style=None,
                                          tooltip={"text": "{tooltip}"}),
                                 height=410, key=f"rw_route_map_{focus}_{layer}_{revision}",
-                                on_select="rerun" if layer == "Active alerts" else "ignore",
+                                on_select="rerun" if layer == "Active alerts" or forecast_layer else "ignore",
                                 alt=f"Shipment map from {origin} to {destination}. An illustrative line connects the ZIP-area points.")
         if alert_rows:
             picks = event.selection.objects.get("endpoint-alerts", [])
             index = picks[0].get("properties", {}).get("alert_index") if picks else None
             alert_details(alert_rows, index if index in range(len(alert_rows)) else None)
+        if forecast_layer:
+            feed = launch if stage == "Departure" else arrival_forecast
+            endpoint = origin if stage == "Departure" else destination
+            marker = ("Origin" if stage == "Departure" else "Destination") + f" · {endpoint}"
+            picks = event.selection.objects
+            if picks.get("weather") or any(pin.get("label") == marker for pin in picks.get("zip-pins", ())):
+                show_map_forecast(periods[0], feed, endpoint)
+            else:
+                with st.expander("Inspect endpoint forecast"):
+                    show_map_forecast(periods[0], feed, endpoint)
         st.caption("Teal pin · origin | Red pin · destination. The curved line illustrates geography. Carrier routing is unknown.")
         st.markdown("Geography · [U.S. Census](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html)"
                     " · [Natural Earth](https://www.naturalearthdata.com/) · "
                     "Forecasts and warnings · [NWS](https://www.weather.gov/documentation/services-web-api)")
+
+
+def show_map_forecast(period, feed, endpoint):
+    st.write(f"**NWS forecast · {endpoint}** · {period['period']} · {period['summary']}")
+    st.caption(f"Forecast date {period['date']} · period ends {period['until']}")
+    if period.get("detail"):
+        st.text(period["detail"])
+    source = feed.get("source")
+    if source:
+        st.markdown(f"[Official NWS endpoint forecast]({source})")
+    if feed.get("retrieved"):
+        st.caption(f"NWS forecast retrieved {feed['retrieved']}")
