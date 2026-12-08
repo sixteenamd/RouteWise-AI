@@ -155,7 +155,6 @@ def show_observation(observation):
         reading.insert(0, f"{observation['temp']}°F")
     st.write("Latest observation · " + " · ".join(filter(None, reading)))
     st.caption(f"{observation['station']} · {observation['observed']:%b %d, %H:%M %Z}")
-    st.markdown(f"[NWS station observation]({observation['source']})")
 
 
 def show_forecast(periods, forecast, point, arrival_window):
