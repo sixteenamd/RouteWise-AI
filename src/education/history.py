@@ -5,7 +5,7 @@ import math
 import os
 import sqlite3
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -31,9 +31,11 @@ def day(value):
     return date.fromisoformat(value).isoformat()
 
 
-def clean_record(row):
+def clean_record(row, *, demo=False):
     """Copy only supported fields and enforce a versioned interpretation on import."""
     try:
+        if row.get("demo") is True and not demo:
+            raise ValueError("Fictional records belong to Demo Mode.")
         shipment = row["shipment"]
         origin, destination = row["origin_state"], row["destination_state"]
         carrier, service = row["carrier"], row["service"]
@@ -55,18 +57,35 @@ def clean_record(row):
         normalized["shipping_date"] = normalized["shipping_date"].isoformat()
         arrival = row.get("modeled_arrival_window")
         if arrival is not None:
-            if requested is None or not isinstance(arrival, (list, tuple)) or len(arrival) != 2:
+            if not isinstance(arrival, (list, tuple)) or len(arrival) != 2:
                 raise ValueError
-            if assess_deadline(arrival, requested)[0] == UNKNOWN or day(arrival[0]) < normalized["shipping_date"]:
+            if assess_deadline(arrival, requested or date.max)[0] == UNKNOWN or day(arrival[0]) < normalized["shipping_date"]:
                 raise ValueError
             arrival = [day(value) for value in arrival]
         if requested:
             normalized["deliver_by"] = requested.isoformat()
+        estimate = row.get("original_price_estimate")
+        if estimate is not None:
+            if not isinstance(estimate, dict) or estimate.get("basis") not in (
+                "User-entered quote", "Educational price estimate", "Fictional demo estimate",
+            ) or (estimate["basis"] == "Fictional demo estimate" and not demo):
+                raise ValueError
+            estimate = {"amount": number(estimate["amount"], 0, 100_000), "basis": estimate["basis"]}
+        interval = row.get("original_duration_interval")
+        if interval is not None:
+            lower, upper = interval
+            if not number(lower, 0, 100) <= row["duration"] <= number(upper, 0, 100):
+                raise ValueError
+            interval = [lower, upper]
         model = row["model"]
         if not isinstance(model, str) or len(model) != 64 or any(ch not in "0123456789abcdef" for ch in model):
             raise ValueError
         actual = day(row["actual_delivery"]) if row.get("actual_delivery") else None
         if actual and actual < normalized["shipping_date"]:
+            raise ValueError
+        local_value = row.get("delivery_local_at")
+        local = datetime.fromisoformat(local_value.replace("Z", "+00:00")) if local_value else None
+        if local and (local.utcoffset() is None or local.date().isoformat() != actual):
             raise ValueError
         promise = parse_time(row["commitment_at"]) if row.get("commitment_at") else None
         if promise and promise.date() < date.fromisoformat(normalized["shipping_date"]):
@@ -84,26 +103,31 @@ def clean_record(row):
             "price_basis": basis, "actual_delivery": actual, "model": model, "source": SOURCE,
             "commitment_at": promise.isoformat() if promise else None,
             **({"modeled_arrival_window": arrival} if arrival else {}),
+            **({"original_price_estimate": estimate} if estimate is not None else {}),
+            **({"original_duration_interval": interval} if interval else {}),
+            **({"delivery_local_at": local.isoformat()} if local else {}),
+            **({"demo": True} if demo else {}),
         }
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         raise ValueError("Invalid shipment history record.") from None
 
 
 class History:
-    def __init__(self, owner, path=None):
+    def __init__(self, owner, path=None, *, demo=False):
+        if demo and path:
+            raise ValueError("Demo history must use isolated session storage.")
         self.owner = owner
+        self.demo = demo
         self.path = Path(path) if path else None
         self.memory = sqlite3.connect(":memory:", check_same_thread=False) if not path else None
 
-    def query(self, sql, values=(), *, batch=False):
+    def transaction(self, operation):
         def execute(connection):
             with connection:
                 connection.execute(SCHEMA)
-                cursor = connection.executemany(sql, values) if batch else connection.execute(sql, values)
-                return cursor.fetchall()
+                return operation(connection)
         if self.memory is not None:
             return execute(self.memory)
-        # Do not create a user-history file with group/world read permissions.
         try:
             descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
@@ -112,6 +136,12 @@ class History:
             os.close(descriptor)
         with closing(sqlite3.connect(self.path)) as connection:
             return execute(connection)
+
+    def query(self, sql, values=(), *, batch=False):
+        def run(connection):
+            cursor = connection.executemany(sql, values) if batch else connection.execute(sql, values)
+            return cursor.fetchall()
+        return self.transaction(run)
 
     def records(self):
         return [
@@ -123,12 +153,14 @@ class History:
         ]
 
     def save(self, record):
-        row = clean_record(dict(record, id=record.get("id") or str(uuid4())))
+        row = clean_record(dict(record, id=record.get("id") or str(uuid4())), demo=self.demo)
         self.query(
             """INSERT INTO shipment_history VALUES (?, ?, ?, ?)
                ON CONFLICT(owner, id) DO UPDATE SET record=excluded.record, shipping_date=excluded.shipping_date""",
             (self.owner, row["id"], row["shipment"]["shipping_date"], json.dumps(row)),
         )
+
+        return row["id"]
 
     def import_json(self, data):
         if len(data) > 1_000_000:
@@ -137,7 +169,7 @@ class History:
             document = json.loads(data)
             if document["version"] != 1 or not 0 <= len(document["shipments"]) <= 500:
                 raise ValueError
-            records = [clean_record(row) for row in document["shipments"]]
+            records = [clean_record(row, demo=self.demo) for row in document["shipments"]]
         except (KeyError, TypeError, ValueError, UnicodeError):
             raise ValueError("Invalid RouteWise history export.") from None
         self.query(

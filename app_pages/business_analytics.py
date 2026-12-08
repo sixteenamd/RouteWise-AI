@@ -1,80 +1,138 @@
+"""Customer history, outcome feedback, and interactive evidence summaries."""
+
 import sqlite3
+from datetime import date
+from statistics import mean
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-from app_pages.education_history import render_history, viewer_history
+from app_pages.education_history import demo_controls, render_history, viewer_history
 from app_pages.education_tracking import render_tracking
 from app_pages.industry_research import industry_research
-from src.education.analytics import shipment_facts
+from src.education.analytics import history_facts, history_insights, observed_export, present
+from src.education.prediction import service_name
 from src.education.tracking import tracking_records
 
 
-def mean(values):
-    return sum(values) / len(values) if values else None
+def filter_rows(records, facts):
+    if not records:
+        return records, facts
+    with st.expander("Filter shipment history"):
+        dates = [date.fromisoformat(row["shipment"]["shipping_date"]) for row in records]
+        first, last = min(dates), max(dates)
+        bounds = st.date_input("Shipping dates", (first, last), key="rw_history_dates")
+        first_col, second_col = st.columns(2)
+        carriers = first_col.multiselect("Carriers", sorted({row["carrier"] for row in records}), key="rw_history_carriers")
+        services = second_col.multiselect("Services", sorted({service_name(row["carrier"], row["service"])
+                                           for row in records}), key="rw_history_services")
+        destinations = first_col.multiselect("Destinations", sorted({row["destination_state"] for row in records}),
+                                            key="rw_history_destinations")
+        statuses = second_col.multiselect("Recorded status", sorted({fact["stage"] for fact in facts}),
+                                          key="rw_history_statuses")
+        deadline = first_col.selectbox("Requested deadline outcome", ("Any", "Met", "Missed", "Unknown"),
+                                       key="rw_history_deadline")
+        upper_weight = second_col.number_input("Maximum weight (lb)", min_value=0.0, value=None, key="rw_history_weight")
+    start, finish = (bounds[0], bounds[-1]) if bounds else (first, last)
+    selected = [(row, fact) for row, fact in zip(records, facts) if (
+        start.isoformat() <= fact["ship_date"] <= finish.isoformat()
+        and (not carriers or row["carrier"] in carriers)
+        and (not services or service_name(row["carrier"], row["service"]) in services)
+        and (not destinations or row["destination_state"] in destinations)
+        and (not statuses or fact["stage"] in statuses)
+        and (upper_weight is None or row["shipment"]["weight"] <= upper_weight)
+        and (deadline == "Any" or fact["customer_on_time"] is {"Met": True, "Missed": False, "Unknown": None}[deadline])
+    )]
+    return [row for row, _ in selected], [fact for _, fact in selected]
 
 
 def metric_values(rows):
-    paid = [row["paid"] for row in rows if row["paid"] is not None]
-    actual = [row["actual_days"] for row in rows if row["actual_days"] is not None]
-    promised = [row["on_time"] for row in rows if row["on_time"] is not None]
+    paid = present(rows, "paid")
+    actual = present(rows, "actual_days")
+    deadlines = present(rows, "customer_on_time")
+    errors = present(rows, "absolute_error")
+    intervals = present(rows, "interval_covered")
     metrics = (
         ("Shipments", len(rows)), ("Completed deliveries", sum(row["completed"] for row in rows)),
-        ("Avg. actual transit", f"{mean(actual):.1f} days" if actual else "—"),
-        ("On time vs. recorded promises", f"{mean(promised):.0%}" if promised else "—"),
+        ("Active shipments", sum(row["active"] for row in rows)),
         ("Recorded spend", f"${sum(paid):,.2f}" if paid else "—"),
         ("Avg. paid shipment", f"${mean(paid):,.2f}" if paid else "—"),
+        ("Avg. actual transit", f"{mean(actual):.1f} days" if actual else "—"),
+        ("Requested deadline success", f"{mean(deadlines):.0%}" if deadlines else "—"),
+        ("Delivery prediction MAE", f"{mean(errors):.2f} days" if errors else "—"),
     )
-    for start in (0, 3):
-        for col, (label, value) in zip(st.columns(3), metrics[start:start + 3]):
-            col.metric(label, value, border=True)
-    st.caption(f"Coverage · {len(actual)} with timestamped transit · {len(promised)} with comparable promises "
-               f"· {len(paid)} with actual payments. Quote prices are excluded from spend.")
+    with st.container(key="rw_primary_metrics"):
+        for start in (0, 4):
+            for col, (label, value) in zip(st.columns(4), metrics[start:start + 4]):
+                col.metric(label, value, border=True)
+    st.caption(f"Coverage · {len(paid)} payments · {len(actual)} timestamp pairs · {len(deadlines)} known deadline outcomes.")
+    if intervals:
+        st.caption(f"Original modeled interval contained {sum(intervals)} of {len(intervals)} recorded transit durations.")
+    differences = present(rows, "price_difference")
+    if differences:
+        st.caption(f"Mean recorded payment less original estimate: ${mean(differences):+.2f} across {len(differences)} paired records.")
 
 
 def shipment_trends(rows):
     if not rows:
-        st.caption("Trends appear after you save a shipping decision.")
+        st.caption("Trends appear after selecting saved shipments.")
         return
-    st.subheader("Shipment trends")
-    frame = pd.DataFrame(rows)
-    names = ("Carrier usage", "Monthly volume", "Recorded spend", "Actual vs. modeled")
-    focus = st.selectbox("Show trend", names, key="rw_shipments_trend")
-    if focus == "Carrier usage":
-        chart = alt.Chart(frame).mark_bar(cornerRadiusEnd=5, color="#18776a").encode(
-            y=alt.Y("carrier:N", title=None, sort="-x"), x=alt.X("count():Q", title="Saved shipments",
-                                                               axis=alt.Axis(tickMinStep=1)),
-            tooltip=["carrier:N", "count():Q"],
+    st.subheader("Shipping performance")
+    frame = pd.DataFrame([{key: value for key, value in row.items() if key not in ("id", "acceptance", "delivery")} for row in rows])
+    topic = st.radio("Chart group", ("Trends", "Carriers & destinations", "Delivery outcomes"), horizontal=True)
+    base = alt.Chart(frame)
+    line = base.mark_line(point=True, color="#18776a")
+    bar = base.mark_bar(cornerRadiusEnd=5, color="#3067ae")
+    if topic == "Trends":
+        charts = (
+            (line.encode(x="month:O", y=alt.Y("sum(paid):Q", title="Recorded USD"),
+                         tooltip=["month:O", alt.Tooltip("sum(paid):Q", format=".2f")]), "Monthly recorded spend", "paid"),
+            (line.encode(x="month:O", y=alt.Y("count():Q", title="Shipments"), tooltip=["month:O", "count():Q"]),
+             "Monthly shipment volume", None),
         )
-    elif focus == "Monthly volume":
-        chart = alt.Chart(frame).mark_line(point=True, color="#3067ae").encode(
-            x=alt.X("month:O", title="Shipping month"), y=alt.Y("count():Q", title="Shipments",
-                                                               axis=alt.Axis(tickMinStep=1)),
-            tooltip=["month:O", "count():Q"],
-        )
-    elif focus == "Recorded spend":
-        if frame["paid"].notna().sum() == 0:
-            st.info("Add an actual payment in Shipment details to see recorded spend.")
-            return
-        chart = alt.Chart(frame.dropna(subset=["paid"])).mark_bar(color="#18776a").encode(
-            x=alt.X("month:O", title="Shipping month"), y=alt.Y("sum(paid):Q", title="Recorded USD"),
-            tooltip=["month:O", alt.Tooltip("sum(paid):Q", format=".2f")],
+    elif topic == "Carriers & destinations":
+        charts = (
+            (base.mark_arc(innerRadius=49).encode(theta="count():Q", color="carrier:N", tooltip=["carrier:N", "count():Q"]),
+             "Carrier utilization", None),
+            (bar.encode(x=alt.X("mean(paid):Q", title="Mean recorded USD"), y="carrier:N",
+                        tooltip=["carrier:N", alt.Tooltip("mean(paid):Q", format=".2f"), "valid(paid):Q"]),
+             "Paid cost by carrier", "paid"),
+            (bar.encode(x=alt.X("mean(actual_days):Q", title="Mean recorded days"), y="carrier:N",
+                        tooltip=["carrier:N", "mean(actual_days):Q", "valid(actual_days):Q"]),
+             "Recorded transit by carrier", "actual_days"),
+            (bar.encode(x=alt.X("count():Q", title="Shipments"), y=alt.Y("destination:N", sort="-x"),
+                        tooltip=["destination:N", "count():Q"]), "Top destinations", None),
         )
     else:
-        if frame["actual_days"].notna().sum() == 0:
-            st.info("Record acceptance and delivery to compare actual transit against the simulation.")
-            return
-        chart = alt.Chart(frame.dropna(subset=["actual_days"])).mark_point(filled=True, size=68).encode(
-            x=alt.X("modeled_days:Q", title="Synthetic modeled days"),
-            y=alt.Y("actual_days:Q", title="Recorded transit days"),
-            color="carrier:N", tooltip=["carrier:N", "actual_days:Q", "modeled_days:Q"],
+        frame["deadline_outcome"] = frame["customer_on_time"].map({True: "Met", False: "Missed"}).fillna("Unknown")
+        charts = (
+            (alt.Chart(frame).mark_bar().encode(x=alt.X("count():Q", title="Shipments"), y="month:O",
+                                               color="deadline_outcome:N",
+                                               tooltip=["month:O", "deadline_outcome:N", "count():Q"]),
+             "Requested deadline performance", None),
+            (base.mark_circle(size=55).encode(x=alt.X("modeled_days:Q", title="Original modeled days"),
+                       y=alt.Y("actual_days:Q", title="Recorded transit days"), color="carrier:N",
+                       tooltip=["carrier:N", "modeled_days:Q", "actual_days:Q"]), "Predicted versus recorded", "actual_days"),
+            (line.encode(x="month:O", y=alt.Y("mean(absolute_error):Q", title="Mean absolute error (days)"),
+                         tooltip=["month:O", "mean(absolute_error):Q", "valid(absolute_error):Q"]),
+             "Prediction error over time", "absolute_error"),
         )
-    st.altair_chart(chart.properties(height=230, title=focus).interactive())
+    for column, (chart, title, field) in zip(st.columns(2) * ((len(charts) + 1) // 2), charts):
+        with column:
+            if field is not None and not frame[field].notna().any():
+                st.caption(f"{title} · Add recorded evidence to see this chart.")
+            else:
+                if field:
+                    chart = chart.transform_filter(f"isValid(datum.{field})")
+                st.altair_chart(chart.properties(height=212, title=title))
 
 
 st.title("My Shipments")
-st.caption("Manage saved decisions, record what happened, and review shipping performance.")
+st.caption("Review spending, delivery performance, and recorded tracking events.")
+demo_controls()
+if st.session_state.pop("summit_outcome_saved", False):
+    st.success("Recorded outcomes updated. Original estimates and predictions were preserved.")
 personal, tracking_tab, research = st.tabs(["Overview", "Tracking", "Industry Research"])
 store = viewer_history()
 try:
@@ -83,17 +141,22 @@ try:
         render_tracking(store, records)
     tracking = tracking_records(store)
     with personal:
-        carriers = sorted({row["carrier"] for row in records})
-        selected = st.selectbox("Filter by carrier", [None, *carriers],
-                                format_func=lambda carrier: carrier or "All carriers")
-        shown = [row for row in records if not selected or row["carrier"] == selected]
-        facts = [shipment_facts(row, tracking) for row in shown]
+        shown, facts = filter_rows(records, history_facts(records, tracking))
         metric_values(facts)
-        history, trends = st.columns([3, 2])
-        with history:
-            render_history(store, selected, tracking)
-        with trends.container(border=True, key="rw_panel_trends"):
-            shipment_trends(facts)
+        shipment_trends(facts)
+        with st.expander("Shipping insights", expanded=bool(facts)):
+            for note in history_insights(shown, facts):
+                st.write(note)
+        render_history(store, tracking=tracking, shown_ids={row["id"] for row in shown})
+        if not store.demo and shown:
+            with st.expander("Export permissioned delivery observations"):
+                allowed = st.checkbox("I have permission to share these parcel observations for model development.")
+                export = observed_export(store, shown, facts, permitted=allowed)
+                if export:
+                    st.download_button(f"Download {len(export)} eligible observations",
+                                       pd.DataFrame(export).to_csv(index=False), "permissioned-delivery-observations.csv",
+                                       mime="text/csv")
+                st.caption("Includes completed timestamp pairs and package attributes. No tracking identifiers, ZIP codes or modeled outcomes.")
 except (OSError, ValueError, sqlite3.Error):
     st.error("Private shipment history is unavailable.")
 with research:

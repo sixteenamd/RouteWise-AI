@@ -15,4 +15,6 @@ navigation = st.navigation(
         st.Page("app_pages/recommendations.py", title="Ask RouteWise"),
     ]
 )
+if "summit_history" in st.session_state:
+    st.sidebar.caption("Demo Mode · Summit Goods Co.")
 navigation.run()

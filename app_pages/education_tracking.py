@@ -6,7 +6,7 @@ from streamlit.components.v1 import html
 
 from src.education.tracking import (
     ManualTracking, STATUSES, TRACKING_LINKS, add_tracking, append_events, detect_carrier,
-    import_events, manual_event, normalize_number, parse_time, tracking_records,
+    import_events, manual_event, mark_delivered, normalize_number, parse_time, tracking_records,
 )
 
 
@@ -66,7 +66,8 @@ def render_timeline(events):
 
 def render_tracking(store, shipments):
     st.subheader("Shipment tracking")
-    st.caption("Tracking identifiers stay in your private history. Open the official carrier site for verified scans.")
+    st.caption("Fictional demo events and identifiers." if store.demo else
+               "Tracking identifiers stay in your private history. Open the official carrier site for verified scans.")
     with st.expander("Add Tracking Number"):
         number = st.text_input("Tracking number", max_chars=50)
         carriers = list(TRACKING_LINKS)
@@ -92,16 +93,28 @@ def render_tracking(store, shipments):
     active = st.selectbox("Saved tracking number", list(rows), key="active_tracking_id",
                           format_func=lambda key: f"{rows[key]['carrier']} · ending {rows[key]['number'][-4:]}")
     record = rows[active]
+    linked = next((row for row in shipments if row["id"] == record["shipment_id"]), None)
+    if linked:
+        shipment = linked["shipment"]
+        st.markdown(f"**{record['carrier']} · {linked['service'].replace('_', ' ').title()}**")
+        st.caption(f"Ships {shipment['shipping_date']} · Requested delivery {shipment.get('deliver_by') or 'unspecified'}")
+        if linked.get("modeled_arrival_window"):
+            st.caption("Original arrival window " + " to ".join(linked["modeled_arrival_window"]))
+        if linked["price_basis"] == "User-recorded payment" and linked["price"] is not None:
+            st.caption(f"Recorded payment ${linked['price']:.2f}")
     provider = ManualTracking()
     verified = provider.events(record["carrier"], record["number"])
-    copy, carrier_page = st.columns(2)
-    with copy:
-        copy_tracking_number(record["number"])
-    carrier_page.link_button("Open official carrier tracking", TRACKING_LINKS[record["carrier"]])
-    st.caption("Copy the saved number, then paste it on the carrier’s site.")
-    st.caption("Automatic carrier scans are unavailable. Enter events you recorded or saw at the carrier.")
-    with st.expander("Show private identifier"):
-        st.code(record["number"], language=None)
+    if store.demo:
+        st.caption(f"Fictional identifier · {record['number']}")
+    else:
+        copy, carrier_page = st.columns(2)
+        with copy:
+            copy_tracking_number(record["number"])
+        carrier_page.link_button("Open official carrier tracking", TRACKING_LINKS[record["carrier"]])
+        st.caption("Copy the saved number, then paste it on the carrier’s site.")
+        with st.expander("Show private identifier"):
+            st.code(record["number"], language=None)
+    st.caption("The timeline shows recorded evidence for each stage.")
     timeline = st.container(border=True)
     updated = False
     with st.form("save_tracking_event"):
@@ -114,6 +127,19 @@ def render_tracking(store, shipments):
                 st.success("Tracking event recorded.")
             except (ValueError, OSError, sqlite3.Error):
                 st.error("Enter a valid event timestamp with a time zone and a supported status.")
+    with st.form("confirm_tracking_delivery"):
+        delivered_at = st.text_input("Delivery timestamp in destination local time",
+                                     value=linked.get("delivery_local_at", "") if linked else "",
+                                     key=f"rw_delivered_at_{active}",
+                                     help="ISO 8601 with the destination’s UTC offset. This confirms or corrects the reported delivery.")
+        if st.form_submit_button("Mark as Delivered"):
+            try:
+                mark_delivered(store, active, delivered_at.strip())
+            except (ValueError, OSError, sqlite3.Error) as error:
+                st.error(str(error) if isinstance(error, ValueError) else "Could not save the reported delivery.")
+            else:
+                st.session_state["summit_outcome_saved"] = True
+                st.rerun()
     with st.expander("Import reported tracking events"):
         with st.form("import_tracking_events"):
             pasted = st.text_area("Paste timestamp,status rows", placeholder="2026-12-01T15:15:00Z,Accepted",
@@ -134,4 +160,4 @@ def render_tracking(store, shipments):
             with st.expander("Recorded event data"):
                 st.table(events)
         else:
-            st.info("No events recorded. Status is unknown.")
+            st.info("Planned · No carrier acceptance or delivery evidence recorded.")
