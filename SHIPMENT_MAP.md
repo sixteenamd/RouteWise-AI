@@ -1,24 +1,35 @@
-# Shipment Intelligence Map
+# National Weather & Shipment Map
 
-The map builds on Jensley03’s ZIP-area endpoints, compact markers, origin observation, and service-specific arrival forecast. Users now have a detailed offline basemap, pan and zoom, endpoint focus, reset, an illustrative arc, and a departure/transit/arrival forecast selector.
+The Delivery Dashboard places the origin observation and departure forecast alongside the selected service’s destination arrival forecast. The national map follows those cards and precedes the modeled weather chart. It loads automatically. Drag to pan, scroll or pinch to zoom, or select a hazard or shipment marker to inspect it.
 
-| Reference | Pattern adapted for RouteWise |
+The map retains Jensley03’s ZIP-area markers, origin observation and selected-service arrival forecast. Census 2024 boundaries and Natural Earth cities, major roads, lakes, rivers and physical regions supply the offline geography. The arc connects Census ZIP-area centers. It is illustrative and does not map a carrier’s route or establish weather impacts. [Census boundaries](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) · [Natural Earth terms](https://www.naturalearthdata.com/about/terms-of-use/)
+
+## Current conditions and geographic coverage
+
+- The national NWS feed starts at the unfiltered active alert endpoint and follows supported pagination links on the same official host. The reader detects loops, malformed responses, partial page failures and a 12-page safety limit. Alert IDs deduplicate repeat records. Explicit CAP update and cancellation references supersede earlier messages, while independent hazards may overlap. Issue and expiration times are checked against UTC. The map uses NWS severity and event classification and shows the feed retrieval timestamp. [NWS national map](https://www.weather.gov/) · [NWS active alerts](https://api.weather.gov/alerts/active) · [NWS alerts documentation](https://www.weather.gov/documentation/services-web-alerts)
+- NWS-provided alert polygons take precedence. For polygon-less alerts, the published 2026-04-16 NWS cartographic county and public forecast-zone release is matched by official zone ID. Boundaries are simplified for display. Marine, fire, unrecognized or subsequently revised zones may be unavailable or partial. The national list retains those alerts and their official source. [NWS county boundaries](https://www.weather.gov/gis/Counties) · [NWS public forecast zones](https://www.weather.gov/gis/PublicZones)
+- NOAA/NCEP CONUS quality-controlled base reflectivity is retrieved at the WMS-advertised observation time and skipped past 45 minutes. Reflectivity intensity cannot identify precipitation type and provides no future forecast. The radar and national alert requests run independently and share a three-minute cache. A radar outage leaves the warning and basemap layers available. A feed outage has its own status, separate from a successful response with zero alerts. Endpoint forecasts and origin observations keep their existing weather-service windows. [NOAA open geo server](https://opengeo.ncep.noaa.gov/geoserver/web/) · [NWS radar and legend](https://radar.weather.gov/)
+
+## DeckGL reproduction and fix
+
+The original BitmapLayer handed a raw PNG data URI to PyDeck 0.9.3. Its serialized JSON contained `"image":"@@=data:image/png;base64,..." `. DeckGL interpreted the expression marker and failed on the colon after `data`. Chromium reproduced the visible error and console stack in Streamlit 1.68.0. Wrapping the value in `pdk.types.String` serializes `"image":"data:image/png;base64,..." `. The radar decoder then receives the literal image URL. The existing IconLayer URLs were already nested data values. Genuine data accessors, including `get_position` and `properties.fill`, still use expression conversion.
+
+The dashboard specifies an empty local map style to avoid Streamlit’s automatic remote Carto style. All required geography is in the deck layers, and all zooming and panning work there. The browser checks used Chromium with Streamlit 1.68.0 and PyDeck 0.9.3. The private hosted app returned an access screen, so its exact running dependency versions and production console were unavailable.
+
+## Rebuild official zone boundaries
+
+Use an isolated builder with Shapely 2.2.0 and PyShp 3.1.13. Extract the dated NWS archives and preserve each shapefile’s accompanying DBF and SHX.
+
+| Archive | SHA-256 |
 | --- | --- |
-| [CARTO Voyager](https://carto.com/location-data-services/basemaps/) | A quiet hierarchy of land, water, roads and city labels keeps an overlay legible. The vendor advertises a keyed free tier with usage limits. The app uses local public-domain geography and requires no account or billing relationship. |
-| [Windy](https://www.windy.com/) | Weather variables and map controls are kept together so users can change the question without losing geographic context. Windy’s overlay showed a WebGL startup error in this browser. RouteWise uses a separate endpoint summary and preserves its basemap when a weather layer fails. |
-| [AfterShip](https://www.aftership.com/tracking/tracking-page) | Delivery expectations are presented in a small journey sequence. RouteWise uses departure, modeled transit, and arrival as scenario stages. Saved tracking events remain in My Shipments. |
-| [NWS Radar](https://radar.weather.gov/) | Radar has its own timestamp and interpretation legend. A current observed frame is visually distinct from forecast period values. |
-| [Make with MapLibre](https://makewithmaplibre.com/demos/) | Layered geography, toggling overlays, and interactive marks provide detail on demand. RouteWise keeps its existing deck.gl integration and uses accessible native controls and text alongside the canvas. |
+| [Counties, c_16ap26.zip](https://www.weather.gov/source/gis/Shapefiles/County/c_16ap26.zip) | `503f9d697a97bdbfd8a7cfe6b3b666801f43392fa220294987a68cac0bd3f03b` |
+| [Public zones, z_16ap26.zip](https://www.weather.gov/source/gis/Shapefiles/WSOM/z_16ap26.zip) | `010dc5eab64b6e326c969e252bd016f56a037b0444df8303658707bca4cc7fd8` |
 
-## Data and behavior
+```bash
+python scripts/build_nws_zone_boundaries.py c_16ap26.shp z_16ap26.shp references/nws_zone_boundaries_20260416.json.gz
+```
 
-The background uses Census 2024 1:20m cartographic boundaries and Natural Earth cities, major highways, lakes, rivers and physical regions. Topography uses physical region geometry and subdued terrain tints. It has no street-level routing. Road segments show geographic context. The shipment arc connects Census ZIP-area reference points. [Census boundaries](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) · [Natural Earth terms](https://www.naturalearthdata.com/about/terms-of-use/)
-
-The temperature, precipitation, and wind layers use dated NWS endpoint forecasts. Pick a day in the selected service’s modeled arrival window to inspect forecast periods for that destination. The current origin station reading remains separately labeled. There are no intermediate predictions or carrier locations. [NWS API documentation](https://www.weather.gov/documentation/services-web-api)
-
-Active warnings use the official ZIP-center point filter and retain only alerts active at retrieval and display. The view draws only polygons supplied by NWS and lists geometry-less alerts separately. The alert inspector shows affected area, severity, issuance, expiration, and an official link. Statewide advisories remain in the expandable advisory section. [NWS alerts documentation](https://www.weather.gov/documentation/services-web-alerts)
-
-Radar requests the timestamp advertised by the NOAA/NCEP CONUS reflectivity WMS and uses that exact frame. It is a public radar image and says nothing about later conditions. The interface skips frames more than 45 minutes old. Point alerts and radar are fetched only when selected and cached for four minutes. The existing NWS forecasts and station observations remain, including missing and outside-window states. [NOAA open geo server](https://opengeo.ncep.noaa.gov/geoserver/web/) · [NWS radar and legend](https://radar.weather.gov/)
+The resulting file has 7,349 NWS county and forecast-zone IDs. Refresh it when NWS updates the shapefiles. No GIS builder dependencies are required by Streamlit.
 
 ## Rebuild the basemap
 
