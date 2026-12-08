@@ -29,13 +29,13 @@ def open_nws(request, timeout):
     return urlopen(request, timeout=timeout, context=nws_tls_context())
 
 
-def read_nws(url, opener, timeout=4):
+def read_nws(url, opener, timeout=4, max_bytes=4_000_000):
     request = Request(url, headers={
         "Accept": "application/geo+json", "User-Agent": "RouteWiseAI (github.com/sixteenamd/RouteWise-AI)",
     })
     with opener(request, timeout=timeout) as result:
-        raw = result.read(4_000_001)
-    if len(raw) > 4_000_000:
+        raw = result.read(max_bytes + 1)
+    if len(raw) > max_bytes:
         raise ValueError("The weather response exceeded the size limit.")
     return json.loads(raw)
 

@@ -110,4 +110,6 @@
 .st-key-rw_shipment_intelligence [data-testid=stDeckGlJsonChart] {
   border:1px solid #dde8e6; border-radius:14px; overflow:hidden; background:#e9f1f1;
 }
-.st-key-rw_shipment_intelligence [data-testid=stButton] { margin-top:1.6rem; }
+@media(max-width:720px) {
+  .st-key-rw_shipment_intelligence [data-testid=stDeckGlJsonChart] { zoom:.58; }
+}

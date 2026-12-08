@@ -1,4 +1,5 @@
-"""Offline geographic shipment map with optional, scoped public weather layers."""
+"""National NWS weather and shipment geography on one map."""
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import json
 from datetime import datetime, timedelta, timezone
@@ -8,14 +9,13 @@ from urllib.parse import quote
 import pydeck as pdk
 import streamlit as st
 
-from src.education.advisories import shipping_forecast, timestamp
-from src.education.map_weather import RADAR_BOUNDS, RADAR_SOURCE, point_alerts, radar_snapshot
+from src.education.advisories import shipping_forecast
+from src.education.map_weather import RADAR_BOUNDS, RADAR_SOURCE, radar_snapshot
+from src.education.national_weather import HAZARDS, alert_features, national_alerts
 from src.education.prediction import option_key, service_name
 from src.education.pricing import zip_distance
 from src.education.public_data import REFERENCES
 
-LAYERS = ("Overview", "Temperature", "Precipitation", "Wind", "Active alerts", "Radar")
-TIMELINE = ("Departure", "Estimated transit", "Arrival")
 ORIGIN = "#0f766e"
 DESTINATION = "#c0392b"
 
@@ -32,19 +32,25 @@ def map_context():
         return json.load(source)
 
 
-@st.cache_data(ttl=240, max_entries=96, show_spinner=False)
-def cached_point_alerts(point):
-    return point_alerts(point)
+@st.cache_data(show_spinner=False)
+def map_zones():
+    with gzip.open(REFERENCES / "nws_zone_boundaries_20260416.json.gz", "rt", encoding="utf-8") as source:
+        return json.load(source)
 
 
-@st.cache_data(ttl=240, max_entries=1, show_spinner=False)
-def cached_radar():
-    return radar_snapshot()
+def read_layer(fetch):
+    try:
+        return fetch()
+    except (OSError, ValueError):
+        return None
 
 
-def reset_map():
-    st.session_state["rw_map_focus"] = "Fit shipment"
-    st.session_state["rw_map_revision"] = st.session_state.get("rw_map_revision", 0) + 1
+@st.cache_data(ttl=180, max_entries=1, show_spinner=False)
+def cached_weather_layers():
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        alerts = executor.submit(read_layer, national_alerts)
+        radar = executor.submit(read_layer, radar_snapshot)
+        return alerts.result(), radar.result()
 
 
 def map_pin(position, label, color):
@@ -72,7 +78,7 @@ def state_label_points(boundaries):
     return labels
 
 
-def background_layers(boundaries, context, coordinates, focus):
+def background_layers(boundaries, context, coordinates):
     layers = [pdk.Layer("GeoJsonLayer", id="states", data=boundaries, pickable=False,
                         get_fill_color=[239, 241, 232], get_line_color=[173, 189, 187],
                         stroked=True, line_width_min_pixels=0.75)]
@@ -91,9 +97,9 @@ def background_layers(boundaries, context, coordinates, focus):
                             get_color=[116, 131, 113, 220], size_units="pixels", pickable=False))
     cities = context.get("cities", ())
     near = sorted(cities, key=lambda c: min(hypot(c["position"][0] - a[0], c["position"][1] - a[1])
-                                            for a in coordinates))[:6]
+                                            for a in coordinates))[:6] if coordinates else []
     labels = []
-    for city in near + [city for city in cities if city["rank"] <= (3 if focus != "Fit shipment" else 1)]:
+    for city in near + [city for city in cities if city["rank"] <= 1]:
         if all(hypot(city["position"][0] - taken["position"][0],
                      city["position"][1] - taken["position"][1]) >= 1.5 for taken in labels):
             labels.append(city)
@@ -103,198 +109,155 @@ def background_layers(boundaries, context, coordinates, focus):
     return layers
 
 
-def weather_values(overlay, start, end, periods, selected):
-    position = start if selected == "Departure" else end
-    values = {"Temperature": ("temperature", ""), "Precipitation": ("precip", "%"), "Wind": ("wind", "")}
-    key, suffix = values[overlay]
-    datum = periods[0] if periods else {}
-    number = datum.get(key)
-    if number is None or number == "":
-        return [], "No NWS forecast for this selection."
-    unit = f"°{datum.get('unit') or ''}" if key == "temperature" else suffix
-    report = f"{number}{unit}"
-    tag = f"NWS {datum['period']} forecast · {report}"
-    layer = pdk.Layer("ScatterplotLayer", id="weather", data=[{"position": position, "tooltip": tag}],
-                      get_position="position", get_radius=4, radius_units="pixels", radius_min_pixels=3,
-                      radius_max_pixels=6, get_fill_color=[71, 138, 226, 85], get_line_color=[47, 107, 167],
-                      stroked=True, line_width_min_pixels=1.5, pickable=True)
-    return [layer], tag
+def radar_layer(png):
+    # A bare string is serialized as an accessor (@@=data:...), which Deck.gl tries to parse.
+    return pdk.Layer("BitmapLayer", id="observed-radar", bounds=RADAR_BOUNDS, image=pdk.types.String(png),
+                     opacity=.57, _image_coordinate_system=1)
 
 
-def active_map_alerts(endpoints):
-    combined = {}
-    failed = 0
-    now = datetime.now(timezone.utc)
-    for side, (_, point) in zip(("Origin", "Destination"), endpoints):
-        try:
-            for row in cached_point_alerts(point):
-                if timestamp(row["expires"]) <= now:
-                    continue
-                key = row["id"] or (row["event"], row["area"], row["issued"])
-                alert = combined.setdefault(key, row | {"endpoints": []})
-                alert["endpoints"].append(side)
-        except (OSError, ValueError, KeyError, TypeError):
-            failed += 1
-    return list(combined.values()), failed
+def hazard_legend():
+    entries = " · ".join(f'<span style="white-space:nowrap;color:rgb{color}">● {label}</span>'
+                         for label, _, color in HAZARDS)
+    st.markdown(entries, unsafe_allow_html=True)
 
 
-def alert_details(alerts, chosen=None):
-    labels = [f"{row['event']} · {', '.join(row['endpoints'])}" for row in alerts]
-    selected = st.selectbox("Inspect an endpoint alert", range(len(alerts)),
-                            index=chosen or 0, format_func=labels.__getitem__)
-    row = alerts[selected]
+def show_alert(row):
     st.write(f"**{row['event']}** · {row['severity']}")
-    st.caption(f"Affected area · {row['area']}")
-    st.caption(f"Issued {row['issued']} · Expires {row['expires']}")
+    st.caption(f"Active in NWS feed · {row['status']} · {row['message']}")
+    st.text(row["area"])
+    st.caption(f"Issued {row['issued']:%b %d, %Y %H:%M %Z} · Expires {row['expires']:%b %d, %Y %H:%M %Z}")
     if row["description"]:
         st.text(row["description"])
     st.markdown(f"[Official NWS alert]({row['source']})")
-    if not row["geometry"]:
-        st.caption("NWS did not publish a polygon for this alert. The text still applies to a checked endpoint.")
+
+
+def render_alert_list(rows, unplaced, selected):
+    if selected is not None:
+        st.markdown("**Selected weather hazard**")
+        show_alert(selected)
+    if rows:
+        with st.expander("Browse active NWS alerts"):
+            st.caption("Select a row for details. Alerts without complete official geometry remain listed.")
+            table = [{"Event": row["event"], "Severity": row["severity"], "Affected area": row["area"],
+                      "Map coverage": "Unavailable or partial" if index in unplaced else "Official geometry"}
+                     for index, row in enumerate(rows)]
+            table_key = "rw_national_alert_table_" + f"{len(rows)}_{int(max(row['issued'].timestamp() for row in rows))}"
+            event = st.dataframe(table, hide_index=True, selection_mode="single-row", on_select="rerun",
+                                 key=table_key)
+            if event.selection.rows and event.selection.rows[0] < len(rows):
+                show_alert(rows[event.selection.rows[0]])
+
+
+def endpoint_detail(pin, endpoints, forecasts, shipment, option):
+    side = pin["side"]
+    point = endpoints[side][1]
+    forecast = (forecasts or {}).get(point) or {}
+    st.markdown(f"**{pin['label']}**")
+    if side == 0:
+        periods = shipping_forecast(forecast, shipment["shipping_date"])
+    elif option:
+        first, last = option["window"]
+        periods = [period for period in forecast.get("periods", ()) if first <= period["date"] <= last]
+    else:
+        periods = []
+    if periods:
+        st.write(f"NWS · {periods[0]['period']} · {periods[0]['summary']}")
+        if forecast.get("source"):
+            st.markdown(f"[Official NWS endpoint forecast]({forecast['source']})")
+    else:
+        st.caption("No NWS forecast is available for the planned departure or modeled arrival window.")
 
 
 def render_shipment_map(shipment, endpoints, forecasts=None, option=None):
-    st.subheader("Shipment Intelligence Map")
-    zip_codes = shipment["origin_zip"], shipment["destination_zip"]
-    missing = list(dict.fromkeys(postal for postal, (_, point) in zip(zip_codes, endpoints) if point is None))
-    if missing:
-        st.caption(f"Map unavailable. No Census ZIP-area coordinates for {', '.join(missing)}.")
-        return
-    points = tuple(point for _, point in endpoints)
-    start, end = (list(reversed(point)) for point in points)
-    (origin, destination) = (f"{postal} · {state}" for postal, (state, _) in zip(zip_codes, endpoints))
-    distance = zip_distance(shipment)
-    arrival = option["window"] if option else None
-    service = service_name(*option_key(option)) if option else "Modeled service unavailable"
+    st.subheader("National Weather & Shipment Map")
+    postals = shipment["origin_zip"], shipment["destination_zip"]
+    markers = []
+    for index, ((state, point), postal, side, color) in enumerate(
+        zip(endpoints, postals, ("Origin", "Destination"), (ORIGIN, DESTINATION))
+    ):
+        if point is not None:
+            markers.append(map_pin(list(reversed(point)), f"{side} · {postal} · {state}", color) | {"side": index})
 
     with st.container(border=True, key="rw_shipment_intelligence"):
-        st.markdown(f"**{origin} → {destination}** · {distance:,.0f} mi between ZIP-area centers"
-                    if distance is not None else f"**{origin} → {destination}**")
-        st.caption(f"{service} · Modeled arrival {arrival[0]} to {arrival[1]}" if arrival else service)
-        settings, focus_controls, reset = st.columns([2, 1.4, 1])
-        layer = settings.selectbox("Map layer", LAYERS, key="rw_map_layer")
-        focus = focus_controls.selectbox("Map view", ("Fit shipment", "Origin", "Destination"),
-                                         key="rw_map_focus")
-        reset.button("Reset map view", on_click=reset_map)
-        stage = st.radio("Weather timeline", TIMELINE, horizontal=True, key="rw_route_timeline")
-        forecasts = forecasts or {}
-        launch, arrival_forecast = (forecasts.get(point) or {} for point in points)
-        periods = []
-        if stage == "Departure":
-            day = shipment["shipping_date"]
-            periods = shipping_forecast(launch, day)
-            st.caption(f"Departure · {day:%b %d} · origin ZIP-area forecast")
-        elif stage == "Arrival" and arrival:
-            dates = sorted({p["date"] for p in arrival_forecast.get("periods", ())
-                            if arrival[0] <= p["date"] <= arrival[1]})
-            if dates:
-                pick = st.selectbox("Arrival forecast date", dates, key=f"rw_map_dates_{'_'.join(dates)}")
-                periods = [p for p in arrival_forecast["periods"] if p["date"] == pick]
-            else:
-                st.caption("No NWS forecast dates are available within this arrival window.")
+        distance = zip_distance(shipment)
+        label = " → ".join(f"{postal} · {state}" for postal, (state, _) in zip(postals, endpoints))
+        st.markdown(f"**{label}** · {distance:,.0f} mi between ZIP-area centers" if distance is not None else f"**{label}**")
+        if option:
+            start_date, end_date = option["window"]
+            st.caption(f"{service_name(*option_key(option))} · Modeled arrival {start_date} to {end_date}")
+        if len(markers) != 2:
+            st.caption("A ZIP-area center is unavailable. Available geography and weather are shown.")
+
+        with st.spinner("Loading national NWS weather…"):
+            snapshot, radar = cached_weather_layers()
+        now = datetime.now(timezone.utc)
+        rows = [row for row in snapshot["alerts"] if row["expires"] > now] if snapshot else []
+        zones = (read_layer(map_zones) or {}) if rows else {}
+        features, unplaced = alert_features(rows, zones)
+        if snapshot:
+            timestamp = snapshot["retrieved"]
+            st.caption(f"NWS alerts checked {timestamp:%b %d, %Y %H:%M UTC} · "
+                       + (f"{len(rows)} active alerts returned." if rows else
+                          "No active alerts reported." if not snapshot["incomplete"] else "No verified alerts returned."))
+            if snapshot["incomplete"]:
+                st.caption("The NWS feed was incomplete. Additional alerts may be active.")
         else:
-            st.caption("Carrier routing and intermediate facilities are unknown. Choose Departure or Arrival to inspect an endpoint forecast."
-                       if stage == "Estimated transit" else "A modeled arrival window is unavailable.")
+            st.caption("National NWS alerts are currently unavailable.")
+        if unplaced:
+            st.caption(f"{len(unplaced)} alerts lack complete mapped geometry. See the alert list below.")
+        if radar and now - radar[1] > timedelta(minutes=45):
+            radar = None
+        if radar:
+            st.caption(f"Observed NOAA radar · {radar[1]:%b %d, %Y %H:%M UTC} · Reflectivity intensity. "
+                       "It cannot identify precipitation type or predict future weather.")
+        else:
+            st.caption("Recent NOAA radar is unavailable. Alert and map layers load independently.")
+        if features["features"]:
+            hazard_legend()
 
-        try:
-            boundaries = map_boundaries()
-        except (OSError, ValueError):
-            boundaries = {"type": "FeatureCollection", "features": []}
-            st.caption("Census boundaries are unavailable. Endpoint locations are still shown.")
-        try:
-            context = map_context()
-        except (OSError, ValueError):
-            context = {}
-            st.caption("Detailed geography is unavailable. The map still shows the shipment endpoints.")
-        layers = background_layers(boundaries, context, (start, end), focus)
-        polylines = [{"start": start, "end": end}]
-        markers = [map_pin(start, f"Origin · {origin}", ORIGIN), map_pin(end, f"Destination · {destination}", DESTINATION)]
-        if start == end:
-            markers = [map_pin(start, f"Origin and destination · {origin}", ORIGIN)]
-        alert_rows = []
-        forecast_layer = False
-        if layer == "Radar":
-            try:
-                png, when = cached_radar()
-                if datetime.now(timezone.utc) - when > timedelta(minutes=45):
-                    raise ValueError("NOAA radar frame has expired.")
-                st.caption(f"Observed NOAA radar · {when:%b %d, %H:%M UTC}. Colors show reflectivity intensity. "
-                           "Radar does not show future conditions.")
-                layers.append(pdk.Layer("BitmapLayer", id="radar", bounds=RADAR_BOUNDS, image=png, opacity=.65))
-            except (OSError, ValueError):
-                st.caption("Recent NOAA radar is unavailable. The local basemap is still available.")
-            st.markdown(f"[NOAA radar and legend]({RADAR_SOURCE})")
-        elif layer == "Active alerts":
-            alert_rows, failed = active_map_alerts(endpoints)
-            features = [{"type": "Feature", "geometry": row["geometry"],
-                         "properties": {"tooltip": row["event"], "alert_index": index}}
-                        for index, row in enumerate(alert_rows) if row["geometry"]]
-            if features:
-                layers.append(pdk.Layer("GeoJsonLayer", id="endpoint-alerts", pickable=True,
-                                        data={"type": "FeatureCollection", "features": features},
-                                        get_fill_color=[225, 130, 30, 78], get_line_color=[158, 78, 16],
-                                        line_width_min_pixels=1.5))
-            if alert_rows:
-                st.caption(f"{len(alert_rows)} active endpoint alerts · Amber indicates official warning/advisory polygons.")
-            elif failed < len(endpoints):
-                st.caption("No active alerts were found for the checked ZIP-area centers.")
-            if failed:
-                st.caption(f"NWS alert data unavailable for {failed} endpoint{'s' if failed > 1 else ''}.")
-        elif layer in ("Temperature", "Precipitation", "Wind"):
-            weather, label = weather_values(layer, start, end, periods, stage)
-            layers.extend(weather)
-            forecast_layer = bool(weather)
-            st.caption(label + (" · Blue ring marks the forecast endpoint." if weather else ""))
-        elif periods:
-            st.caption(f"NWS forecast · {periods[0]['period']} · {periods[0]['summary']}")
-
-        if start != end:
-            layers.extend([
-                pdk.Layer("ArcLayer", id="route-outline", data=polylines, get_source_position="start",
-                          get_target_position="end", get_source_color=[249, 253, 253, 255],
-                          get_target_color=[249, 253, 253, 255], get_width=7, great_circle=True),
-                pdk.Layer("ArcLayer", id="shipment-link", data=polylines, get_source_position="start",
-                          get_target_position="end", get_source_color=[12, 117, 105, 255],
-                          get_target_color=[31, 92, 166, 255], get_width=3.2, great_circle=True),
-            ])
-        layers.append(pdk.Layer("IconLayer", id="zip-pins", data=markers, get_position="position",
-                                get_icon="icon", get_size=3, size_units="pixels", pickable=True))
-        coordinates = [start, end] if focus == "Fit shipment" else [start] if focus == "Origin" else [end]
-        view = pdk.data_utils.compute_view(coordinates)
-        view.zoom = min(10, view.zoom - 0.65) if len(coordinates) == 2 and start != end else 6.7
-        revision = st.session_state.get("rw_map_revision", 0)
-        event = st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_provider=None, map_style=None,
-                                         tooltip={"text": "{tooltip}"}),
-                                height=410, key=f"rw_route_map_{focus}_{layer}_{revision}",
-                                on_select="rerun" if layer == "Active alerts" or forecast_layer else "ignore",
-                                alt=f"Shipment map from {origin} to {destination}. An illustrative line connects the ZIP-area points.")
-        if alert_rows:
-            picks = event.selection.objects.get("endpoint-alerts", [])
-            index = picks[0].get("properties", {}).get("alert_index") if picks else None
-            alert_details(alert_rows, index if index in range(len(alert_rows)) else None)
-        if forecast_layer:
-            feed = launch if stage == "Departure" else arrival_forecast
-            endpoint = origin if stage == "Departure" else destination
-            marker = ("Origin" if stage == "Departure" else "Destination") + f" · {endpoint}"
-            picks = event.selection.objects
-            if picks.get("weather") or any(pin.get("label") == marker for pin in picks.get("zip-pins", ())):
-                show_map_forecast(periods[0], feed, endpoint)
+        boundaries = read_layer(map_boundaries) or {"type": "FeatureCollection", "features": []}
+        layers = background_layers(boundaries, read_layer(map_context) or {}, [pin["position"] for pin in markers])
+        if radar:
+            layers.append(radar_layer(radar[0]))
+        if features["features"]:
+            layers.append(pdk.Layer("GeoJsonLayer", id="national-hazards", data=features, pickable=True,
+                                    get_fill_color="properties.fill", get_line_color="properties.line",
+                                    line_width_min_pixels=1.25))
+        if len(markers) == 2:
+            start, end = (pin["position"] for pin in markers)
+            if start == end:
+                markers = [map_pin(start, f"Origin and destination · {postals[0]}", ORIGIN) | {"side": 0}]
             else:
-                with st.expander("Inspect endpoint forecast"):
-                    show_map_forecast(periods[0], feed, endpoint)
-        st.caption("Teal pin · origin | Red pin · destination. The curved line illustrates geography. Carrier routing is unknown.")
-        st.markdown("Geography · [U.S. Census](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html)"
+                for name, width, first, last in (
+                    ("route-outline", 7, [249, 253, 253], [249, 253, 253]),
+                    ("shipment-link", 3.2, [12, 117, 105], [31, 92, 166]),
+                ):
+                    layers.append(pdk.Layer("ArcLayer", id=name, data=[{"start": start, "end": end}],
+                                            get_source_position="start", get_target_position="end",
+                                            get_source_color=first, get_target_color=last,
+                                            get_width=width, great_circle=True))
+        if markers:
+            layers.append(pdk.Layer("IconLayer", id="zip-pins", data=markers, get_position="position",
+                                    get_icon="icon", get_size=3, size_units="pixels", pickable=True))
+        view = pdk.ViewState(longitude=-96, latitude=38.8, zoom=2.65, min_zoom=1.25, max_zoom=10)
+        deck = pdk.Deck(layers=layers, initial_view_state=view, map_provider=None,
+                        map_style=None, tooltip={"text": "{tooltip}"})
+        # Streamlit substitutes a remote Carto style when a style is omitted. All geography is in our layers.
+        deck.map_style = [""]
+        event = st.pydeck_chart(deck,
+                                height=460, key="rw_national_weather_map", on_select="rerun",
+                                alt="Continental U.S. map with active NWS hazards, observed radar and shipment endpoints.")
+        picks = event.selection.objects
+        if picks.get("zip-pins"):
+            endpoint_detail(picks["zip-pins"][0], endpoints, forecasts, shipment, option)
+        hazards = picks.get("national-hazards", ())
+        identifier = hazards[0].get("properties", {}).get("alert_id") if hazards else None
+        selected = next((row for row in rows if row["id"] == identifier), None)
+        render_alert_list(rows, set(unplaced), selected)
+        st.caption("Drag to pan. Scroll or pinch to zoom.")
+        st.caption("Teal pin · origin | Red pin · destination. The line illustrates geography. "
+                   "A hazard crossing it does not establish a carrier impact.")
+        st.markdown("Sources · [U.S. Census](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html)"
                     " · [Natural Earth](https://www.naturalearthdata.com/) · "
-                    "Forecasts and warnings · [NWS](https://www.weather.gov/documentation/services-web-api)")
-
-
-def show_map_forecast(period, feed, endpoint):
-    st.write(f"**NWS forecast · {endpoint}** · {period['period']} · {period['summary']}")
-    st.caption(f"Forecast date {period['date']} · period ends {period['until']}")
-    if period.get("detail"):
-        st.text(period["detail"])
-    source = feed.get("source")
-    if source:
-        st.markdown(f"[Official NWS endpoint forecast]({source})")
-    if feed.get("retrieved"):
-        st.caption(f"NWS forecast retrieved {feed['retrieved']}")
+                    "[NWS active alerts](https://www.weather.gov/alerts) · "
+                    f"[NOAA radar and legend]({RADAR_SOURCE})")
