@@ -98,7 +98,6 @@ def render_conditions(shipment, origin, destination):
     arrival_window = option["window"] if matches and option else None
     with st.spinner("Checking National Weather Service conditions…"):
         alerts, forecasts = current_conditions(endpoints)
-    render_shipment_map(shipment, endpoints, forecasts, option if matches else None)
     st.subheader("Weather & Delivery Outlook")
     st.caption("National Weather Service conditions are separate from the modeled weather scenarios.")
 
@@ -135,6 +134,7 @@ def render_conditions(shipment, origin, destination):
                 st.caption("Current statewide alerts unavailable.")
         context.append({"side": side, "state": state, "periods": periods,
                         "forecast": forecast if forecast.get("periods") else None, "alert_snapshot": snapshot})
+    render_shipment_map(shipment, endpoints, forecasts, option if matches else None)
     st.session_state["education_conditions"] = {"shipment": shipment.copy(), "endpoints": context}
     st.session_state["education_alerts"] = alerts
 

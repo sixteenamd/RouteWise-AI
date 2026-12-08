@@ -25,4 +25,3 @@ def industry_research():
     }), hide_index=True)
     st.caption("Blank values were reported as missing or had no target. The displayed products do not represent all USPS services.")
     st.markdown("[Source: Postal Regulatory Commission Service Performance Dashboard](https://www.prc.gov/dash-deploy/)")
-
