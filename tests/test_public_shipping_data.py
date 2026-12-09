@@ -100,17 +100,26 @@ def test_mixed_cheapest_evidence_is_visible_on_the_dashboard_and_in_the_assistan
     app.switch_page("app_pages/ml_predictions.py").run()
     shipment = app.session_state["shipment"]
     app.session_state["carrier_quotes"] = [entered_quote("UPS", "Ground", "12.00", shipment)]
-    for preference, reason in (
-        ("Fastest", "Shortest modeled duration"),
-        ("Balanced", "price was excluded"),
-        ("Cheapest", "No overall Cheapest recommendation"),
+    for preference, heading, reason in (
+        ("Fastest", "Delivery Time Outlook", "Shortest modeled duration"),
+        ("Balanced", "Cost &amp; Delivery Outlook", "price was excluded"),
+        ("Cheapest", "Shipping Cost Outlook", "No overall Cheapest recommendation"),
     ):
         app.radio(key="rw_priority_delivery").set_value(preference).run()
-        assert any(reason in item.value for item in app.markdown)
+        panel = next(item.value for item in app.markdown if 'class="rw-outlook"' in item.value)
+        assert heading in panel and reason in panel
+        assert any('class="rw-outlook-prices"' in item.value for item in app.markdown) == (preference == "Cheapest")
     assert not app.exception
     assert any(metric.value == "No overall cheapest" for metric in app.metric)
-    assert any("UPS Ground · $12.00" in item.value for item in app.text)
-    assert any("USPS Ground Advantage $21.80" in item.value for item in app.text)
+    table = next(item.value for item in app.markdown if 'class="rw-outlook-prices"' in item.value)
+    assert table.count('<th scope="row">') == 6
+    assert "Eligible user-entered quote</small></th>" in table and "$12.00" in table
+    assert "Published USPS retail estimate</small></th>" in table and "$21.80" in table
+    assert "Historical UPS retail-based range" in table and "Published FedEx retail estimate" in table
+    sources = next(panel for panel in app.expander if panel.label == "Pricing sources & methodology")
+    assert not sources.proto.expanded
+    assert any("UPS Ground · $12.00" in item.value for item in sources.markdown)
+    assert any("Source dated" in item.value for item in sources.markdown)
     app.switch_page("app_pages/ml_predictions.py").run()
     app.radio(key="delivery_section").set_value("Carrier quotes").run()
     assert not app.exception
