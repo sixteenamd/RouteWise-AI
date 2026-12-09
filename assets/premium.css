@@ -66,6 +66,31 @@
 .rw-carrier-service { color:var(--rw-ink); margin:.45rem 0 .15rem; font-size:1.06rem; font-weight:720; }
 .rw-carrier-value { color:var(--rw-ink); font-size:.95rem; margin-top:.25rem; }
 .rw-carrier-detail { color:var(--rw-muted); font-size:.84rem; }
+.st-key-rw_comparison_outlook[data-testid=stVerticalBlock] {
+  gap:.65rem; background:#fff; border-color:var(--rw-line); border-top:3px solid var(--rw-teal);
+  border-radius:var(--rw-radius); box-shadow:var(--rw-shadow);
+}
+.rw-outlook h3 { margin:0 0 .25rem; padding:0; font-size:1.15rem; color:var(--rw-teal); }
+.rw-outlook .rw-outlook-insight { margin:0 0 .2rem; color:var(--rw-ink); font-size:1.02rem; font-weight:700; }
+.rw-outlook .rw-outlook-reason { margin:0; color:var(--rw-muted); font-size:.88rem; }
+table.rw-outlook-prices { width:100%; margin:0; border-collapse:separate; border-spacing:0; color:var(--rw-ink); }
+.rw-outlook-prices :is(td,th) { border:0; border-bottom:1px solid var(--rw-line); padding:.42rem .65rem; }
+.rw-outlook-prices thead th { background:#eff6f3; text-align:left; font-size:.78rem; color:#42645f; font-weight:700; }
+.rw-outlook-prices thead th:first-child { border-radius:8px 0 0 0; }
+.rw-outlook-prices thead th:last-child { border-radius:0 8px 0 0; }
+.rw-outlook-prices tr > :first-child { width:5.75rem; }
+.rw-outlook-prices tr > :last-child { text-align:right; white-space:nowrap; }
+.rw-outlook-prices th[scope=row] { background:#fff; text-align:left; font-size:.88rem; font-weight:650; }
+.rw-outlook-prices small { display:block; color:var(--rw-muted); line-height:1.25; font-size:.74rem; font-weight:400; }
+.rw-outlook-prices .rw-carrier-mark { height:1.35rem; min-width:2.85rem; font-size:.69rem; }
+.rw-outlook-amount { font-variant-numeric:tabular-nums; font-weight:650; font-size:.86rem; }
+.st-key-rw_comparison_outlook [data-testid=stCaptionContainer] p { color:var(--rw-muted); }
+@media(max-width:480px) {
+  .rw-outlook-prices :is(td,th) { padding:.39rem .32rem; }
+  .rw-outlook-prices tr > :first-child { width:1%; }
+  .rw-outlook-prices .rw-carrier-mark { min-width:auto; padding:0 .28rem; }
+  .rw-outlook-prices :is(.rw-outlook-amount,th[scope=row]) { font-size:.78rem; }
+}
 .rw-forecast { color:var(--rw-ink); display:flex; gap:.65rem; align-items:center; }
 .rw-forecast b { font-size:1.5rem; }
 .rw-weather-icon { color:var(--rw-teal); font-size:1.75rem; display:flex; width:2.5rem; justify-content:center; }

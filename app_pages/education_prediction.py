@@ -10,7 +10,8 @@ import streamlit as st
 from app_pages.education_advisories import render_advisories, render_conditions
 from app_pages.education_history import viewer_history
 from app_pages.premium_comparison import (
-    compare, decision_hero, render_carriers, render_deadline, render_preference, service_text, services_table,
+    compare, decision_hero, render_carriers, render_comparison_outlook, render_deadline, render_preference,
+    service_text, services_table,
 )
 from src.education.deadline import METHOD, arrival_window, deadline_note
 from src.education.geography import FIPS, resolve_state, states_for
@@ -18,7 +19,7 @@ from src.education.prediction import (
     DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
 )
 from src.education.precision_pricing import precise_estimate
-from src.education.pricing import PRICE_NOTICE, ZONE_TOOL, option_estimate, price_label
+from src.education.pricing import PRICE_NOTICE, option_estimate, price_label
 from src.education.tracking import add_tracking
 from src.state import get_saved_quotes, get_saved_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
@@ -157,7 +158,8 @@ def show_result(result):
                              icon=":material/monitoring:", help="Spending, carrier usage, actual delivery and tracking")
     render_preference(shipment, "delivery")
     render_deadline(shipment, "delivery")
-    selected = render_carriers(result, quotes, ranked, quotes_by_service, winner, "delivery")
+    render_comparison_outlook(result, quotes, quotes_by_service, winner, reason)
+    selected = render_carriers(result, ranked, quotes_by_service, winner, "delivery")
     result["selected"] = option_key(selected)
     with st.expander("Compare All Services"):
         st.dataframe(services_table(options, ranked, quotes_by_service, shipment), hide_index=True)
@@ -170,16 +172,6 @@ def show_result(result):
         if shipment.get("deliver_by"):
             st.write(METHOD)
             st.write("Weather forecasts may end before the requested date. The deadline remains valid.")
-        st.write("Prices assume standard rectangular U.S. parcels and drop-off. Confirm carrier eligibility and "
-                 "any applicable charges. Personal or Business mode does not establish address type or account rates.")
-        st.markdown(f"[Official USPS zone information]({ZONE_TOOL})")
-        for option in options:
-            estimate = option_estimate(option)
-            if estimate:
-                st.markdown(f"**{service_text(option)}** · {estimate['kind']} · {price_label(estimate)} · "
-                            f"{estimate['bracket']} {estimate['unit']} billable · {estimate['zones']}. "
-                            f"{estimate['included']}. {estimate['excluded']}. "
-                            f"[Source dated {estimate['revision']}]({estimate['source']})")
         st.write(
             f"The model uses a {distance_miles(result['origin'], result['destination']):,.0f}-mile state reference "
             "distance, packed weight and dimensions, simulated calendars, service categories, and weather assumptions. "
