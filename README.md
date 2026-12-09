@@ -1,14 +1,16 @@
-# RouteWise-AI
+# RouteWise AI
 
-RouteWise AI is a BSAN 750 machine learning project focused on domestic U.S.
-shipping and logistics. Enter parcel details, compare user-supplied carrier
-quotes, and explore historical USPS analytics and offline shipping guidance.
-Live carrier APIs and OpenAI are disabled.
+RouteWise AI is a Streamlit app for comparing domestic U.S. parcel shipping
+options. Enter a shipment to see educational price estimates, modeled arrival
+windows, and weather context for six USPS, UPS, and FedEx services. You can add
+quotes you obtained from carriers, save a shipping decision, and review the
+outcomes you record. RouteWise AI was developed for BSAN 750.
 
-## Run the app
+## Try the app
 
-Use Python 3.10 or newer. From the repository root, create and activate a virtual
-environment, then install the dependencies and start Streamlit.
+Open the [private Streamlit app](https://routewise-ai.streamlit.app/) and sign in
+with the account that has viewer access. For a local copy, use Python 3.12.
+Python 3.10 is also tested. From your repository checkout:
 
 ```bash
 python -m venv .venv
@@ -17,53 +19,74 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Open the URL printed by Streamlit. Choose **Shipment Input** in the sidebar,
-review or edit the default values, then select **Compare Shipping Options**.
-Shipment details are kept in the current Streamlit session. The app requires no
-API keys or environment variables.
+On Windows PowerShell, use `.\.venv\Scripts\Activate.ps1` to activate the
+environment. Open the local URL printed by Streamlit. The planner, dashboard,
+and offline assistant work without API keys.
 
-## Run the tests
+## Plan and compare a shipment
+
+1. Open **Shipment Planner**. Enter the origin and destination ZIP codes, package
+   weight in pounds, dimensions in inches, and shipping date. Choose
+   **Cheapest**, **Fastest**, or **Balanced**. Add a **Deliver by** date if you
+   have a deadline, then select **Analyze My Shipment**.
+2. In **Delivery Dashboard**, read the outlook just below **Deliver by**. Change
+   the preference or deadline there to update the comparison. Use **Compare
+   carriers** to explore individual services, **Compare All Services** for the
+   full table, and **Pricing sources & methodology** for rate dates and fees.
+3. To add a quote, choose **Carrier quotes → Add an Actual Carrier Quote**.
+   Enter or paste the total and service terms you received, confirm the
+   applicable fees and eligibility, then choose **Save quote**. Return to
+   **Shipping decision** to review the comparison. Changing only the preference
+   or delivery deadline keeps your quotes. Editing the underlying shipment
+   clears them.
+4. Select **Save shipment decision** to add it to **My Shipments**. Use
+   **Overview** to review recorded spending and delivery outcomes. Under
+   **Tracking**, you can record events and open the official carrier site for
+   verified scans. History is session-based by default. Use **Import, export &
+   account history** to export a copy.
+5. Open **Ask RouteWise** for an explanation of the current comparison or a
+   question about your saved history. The offline assistant is available by
+   default. [Optional OpenAI setup](API_SETUP.md)
+
+For a demo, use the planner’s prefilled Beverly Hills (90210) to Denver (80202)
+parcel. To explore fictional shipment history, go to **My Shipments → Demo Mode
+→ Load Demo History**. **Exit Demo Mode** restores your ordinary session.
+[Presentation walkthrough](DEMO_GUIDE.md)
+
+## Understand the results
+
+- Published retail prices and historical ranges are educational estimates.
+  Confirm the total and terms with the carrier before shipping. A lower price
+  within one source, such as USPS retail postage, does not establish the lowest
+  cross-carrier total.
+- Arrival windows and delay probabilities come from a synthetic-data model.
+  Use them to explore scenarios. Confirm delivery commitments with the carrier.
+  Current NWS forecasts and NOAA radar are displayed separately from the modeled
+  weather scenarios.
+- The carrier map uses public facility records and geographic estimates.
+  Facility connections are illustrative, and any air legs are hypothetical.
+  Use official carrier tracking to verify actual shipment events.
+  [Carrier map sources and methodology](CARRIER_ROUTE_MAP.md)
+
+## Develop and test
+
+With the virtual environment active, install the test dependencies and run pytest:
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest
+python -m pytest -q
 ```
 
-The suite covers validation, default values, session state, and page navigation.
-`app_pages/` holds the five Streamlit pages. Shared validation and session state
-live in `src/`.
+GitHub Actions runs the suite on Python 3.10 and 3.12. The Streamlit entry point
+is `app.py`, pages live in `app_pages/`, and shared logic lives in `src/`.
+[Team workflow and private deployment](TEAM_WORKFLOW.md)
 
-## Team development and private preview
+## Project references
 
-The team guide covers Cloud setup, feature branches, GitHub Actions checks,
-suggested ownership, and private Streamlit Community Cloud deployment.
-[Team workflow](TEAM_WORKFLOW.md)
-
-## U.S. ML research
-
-- [U.S. Last-Mile Routing](US_ROUTING_RESULTS.md) compares learned and heuristic
-  stop sequences on historical Amazon routes.
-- [U.S. Delivery Prediction](US_PREDICTION.md) documents the permissioned export
-  and validation required for operational parcel duration and delay predictions.
-- [U.S. Delivery Simulation Lab](US_SIMULATION.md) compares delivery-duration
-  and deadline-risk scenarios using synthetic parcels.
-- [Kaggle dataset review](US_KAGGLE_DATASETS.md) records which candidate sources
-  support further research and what is needed to obtain them.
-
-## Educational MVP
-
-See [the educational walkthrough](EDUCATIONAL_MVP.md) for the interactive
-predict, compare, save and ask workflow, plus history and advisory setup.
-
-For dated USPS retail data, NWS weather coverage, reproducible simulation, and
-paired synthetic evaluation, see [Public shipping data](PUBLIC_SHIPPING_DATA.md).
-
-For interval-based requested delivery dates and the optional academic dataset v3,
-see [Customer delivery deadlines](DELIVERY_DEADLINES.md).
-
-## Presentation and academic submission
-
-- [Presentation walkthrough and recovery steps](DEMO_GUIDE.md)
-- [Manual OpenAI setup and budget controls](API_SETUP.md)
-- [Estimated carrier map sources and reproduction](CARRIER_ROUTE_MAP.md)
-- [Academic dataset, validation and reproduction](ACADEMIC_SUBMISSION.md)
+- [Public shipping data and synthetic evaluation](PUBLIC_SHIPPING_DATA.md)
+- [Delivery deadline methodology](DELIVERY_DEADLINES.md)
+- [Academic dataset and reproduction](ACADEMIC_SUBMISSION.md)
+- [U.S. last-mile routing research](US_ROUTING_RESULTS.md)
+- [Operational prediction validation requirements](US_PREDICTION.md)
+- [U.S. delivery simulation research](US_SIMULATION.md)
+- [Kaggle data feasibility review](US_KAGGLE_DATASETS.md)
