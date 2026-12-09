@@ -65,4 +65,5 @@ see [Customer delivery deadlines](DELIVERY_DEADLINES.md).
 
 - [Presentation walkthrough and recovery steps](DEMO_GUIDE.md)
 - [Manual OpenAI setup and budget controls](API_SETUP.md)
+- [Estimated carrier map sources and reproduction](CARRIER_ROUTE_MAP.md)
 - [Academic dataset, validation and reproduction](ACADEMIC_SUBMISSION.md)

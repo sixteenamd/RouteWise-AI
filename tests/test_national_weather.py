@@ -70,7 +70,7 @@ def test_literal_radar_image_is_not_serialized_as_an_accessor():
     assert spec["image"] == PNG
 
 
-def test_map_layers_load_together_without_controls_and_weather_cards_precede_map(monkeypatch):
+def test_map_route_layers_preserve_weather_and_weather_cards_precede_map(monkeypatch):
     now = datetime.now(timezone.utc)
     record = feature("one", POLYGON, sent=(now - timedelta(minutes=5)).isoformat(),
                      expires=(now + timedelta(hours=2)).isoformat())
@@ -88,5 +88,18 @@ def test_map_layers_load_together_without_controls_and_weather_cards_precede_map
     assert not {"Map layer", "Map view", "Arrival forecast date"} & {item.label for item in app.selectbox}
     chart, = app.get("deck_gl_json_chart")
     specs = {layer["id"]: layer for layer in json.loads(chart.proto.json)["layers"]}
-    assert {"states", "observed-radar", "national-hazards", "zip-pins", "shipment-link"} <= specs.keys()
+    assert {"states", "observed-radar", "national-hazards", "zip-pins"} <= specs.keys()
+    assert {"shipment-road", "shipment-schematic"} & specs.keys()
     assert specs["observed-radar"]["image"] == PNG
+
+    selected = app.session_state["education_result"]["selected"]
+    app.selectbox(key="rw_map_service").select(("UPS", "2ND_DAY_AIR")).run()
+    assert not app.exception
+    assert app.session_state["education_result"]["selected"] == selected
+    app.toggle(key="rw_map_facilities").set_value(False)
+    app.toggle(key="rw_map_direct").set_value(True)
+    app.run()
+    chart, = app.get("deck_gl_json_chart")
+    specs = {layer["id"]: layer for layer in json.loads(chart.proto.json)["layers"]}
+    assert "direct-comparison" in specs and "carrier-facilities" not in specs
+    assert {"national-hazards", "observed-radar"} <= specs.keys()
