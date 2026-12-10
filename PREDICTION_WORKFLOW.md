@@ -47,7 +47,7 @@ before scaling them. Preprocessing is fitted only on the training cohort.
 | --- | --- | ---: |
 | 2022 | Fit the duration and delay models | 3,853 |
 | 2023 | Set duration interval width and calibrate the delay scores | 3,845 |
-| 2024 | Compare Ridge and random forest by MAE; outcomes observed before 2025 | Not reported separately |
+| 2024 | Compare Ridge and random forest by MAE using outcomes observed before 2025 | Not reported separately |
 | 2025 | Evaluate the chosen models on a separate chronological holdout | 3,851 |
 
 Ridge had the lower 2024 selection MAE. The 2025 results summarize performance
