@@ -16,7 +16,7 @@ from src.education.assistant_history import HISTORY_INTENTS
 from src.education.demo_history import AS_OF, PROFILE
 from src.education.assistant import USPS_UNCHECKED, answer as tool_answer, offline_intent
 from src.education import openai_intent as ai
-from src.education.prediction import model_comparison
+from src.education.prediction import model_comparison, recommendation, service_name
 from src.education.tracking import tracking_records
 from src.us_simulation.lab import load_simulation
 
@@ -94,7 +94,7 @@ if settings.ready:
     connection = st.session_state["routewise_ai_state"]
     if connection == ai.ONLINE:
         use_ai = st.checkbox("Use OpenAI for this conversation", key="routewise_ai_opt_in",
-                             help="Sends shipping keywords and the selected tool name. Shipment data stays local.")
+                             help="Sends shipping keywords. For current recommendations, also sends selected shipment and modeled recommendation details to OpenAI; no ZIP codes or history are sent.")
 elif settings.enabled:
     st.caption("Check the API key, model and spending-cap settings to configure OpenAI.")
 status_holder = st.empty()
@@ -196,7 +196,39 @@ if question and question.strip():
             )
     if response is None:
         topic, response = guide(question, prior, shipment, quotes, guaranteed)
-    if used_online and topic != "usps":
+    if used_online and topic == "recommendation" and result and shipment:
+        try:
+            effective = shipment.copy()
+            wording = question.casefold()
+            if "cheapest" in wording:
+                effective["priority"] = "Cheapest"
+            elif "fastest" in wording or "faster" in wording:
+                effective["priority"] = "Fastest"
+            winner, reason = recommendation(result["options"], quotes, effective, result["speed"])
+            if winner:
+                case = winner["scenario"]
+                facts = {
+                    "preference": effective["priority"],
+                    "weight_lb": shipment["weight"],
+                    "dimensions_inches": [shipment[k] for k in ("length", "width", "height")],
+                    "shipping_date": shipment["shipping_date"],
+                    "requested_delivery_date": shipment.get("deliver_by"),
+                    "recommended_service": service_name(winner["carrier"], winner["service"]),
+                    "reason": reason,
+                    "modeled_days": case["days"],
+                    "modeled_service_deadline_miss_risk": case["delay_risk"],
+                    "modeled_arrival_window": winner.get("window"),
+                    "weather_scenario": case["weather"],
+                    "limitations": "Synthetic simulation, not a validated real-world forecast; prices are not live quotes.",
+                }
+                with st.spinner("Explaining the recommendation…"):
+                    explanation = ai.explain_recommendation(settings, ai_session, request_id + ":explain", facts)
+                response = f"{explanation}\n\nVerified comparison: {response}"
+        except ai.Unavailable as error:
+            st.session_state["routewise_ai_state"] = error.state
+            status_holder.caption(error.state)
+            st.warning(str(error))
+    elif used_online and topic != "usps":
         try:
             with st.spinner("Organizing the verified results…"):
                 response = ai.describe_result(settings, ai_session, request_id + ":describe", topic, response)
