@@ -17,7 +17,9 @@ from src.education.demo_history import AS_OF, PROFILE
 from src.education.assistant import USPS_UNCHECKED, answer as tool_answer, offline_intent
 from src.education import openai_intent as ai
 from src.education.prediction import model_comparison, recommendation, service_name
-from src.education.prediction_workflow import explanation_context, reviewed_report, workflow_focus
+from src.education.prediction_workflow import (
+    DURATION_MODEL_KEY, explanation_context, explore_duration, reviewed_report, workflow_focus,
+)
 from src.education.tracking import tracking_records
 from src.us_simulation.lab import load_simulation
 
@@ -99,8 +101,8 @@ if settings.ready:
         use_ai = st.checkbox(
             "Use OpenAI for this conversation", key="routewise_ai_opt_in",
             help="Sends shipping keywords. Recommendation explanations also send selected shipment and modeled "
-                 "results. Prediction workflow questions can send model names and selected synthetic service, "
-                 "weather, duration, interval and risk. ZIP codes and history stay local.",
+                 "results. Prediction workflow questions can send the selected duration model and its synthetic "
+                 "service, weather, duration and interval, plus the separate risk estimate. ZIP codes and history stay local.",
         )
 elif settings.enabled:
     st.caption("Check the API key, model and spending-cap settings to configure OpenAI.")
@@ -161,7 +163,10 @@ if question and question.strip():
             st.session_state["routewise_ai_state"] = error.state
             status_holder.caption(error.state)
             st.warning(str(error))
-    prediction_report = reviewed_report() if topic == "prediction_workflow" else None
+    prediction_report, exploration = None, None
+    if topic == "prediction_workflow":
+        prediction_report = reviewed_report()
+        exploration = explore_duration(shipment, result, st.session_state.get(DURATION_MODEL_KEY, "ridge"))
     response = None
     if topic != "general":
         relevant = (result["origin"], result["destination"]) if result else ()
@@ -200,7 +205,7 @@ if question and question.strip():
                 topic, question, records=records, shipment=shipment, result=result,
                 quotes=quotes, alerts=alerts, usps_note=st.session_state.get("education_usps_note", ""),
                 predict=reevaluate, tracking=tracking, today=AS_OF if store.demo else None,
-                prediction_report=prediction_report,
+                prediction_report=prediction_report, exploration=exploration,
                 conditions=conditions["endpoints"] if conditions.get("shipment") == shipment and conditions else (),
             )
     if response is None:
@@ -242,9 +247,9 @@ if question and question.strip():
             with st.spinner("Organizing the verified results…"):
                 if topic == "prediction_workflow":
                     focus = workflow_focus(question) or "workflow"
-                    facts = explanation_context(focus, shipment, result, prediction_report)
+                    facts = explanation_context(focus, prediction_report, exploration)
                     response = ai.add_prediction_context(settings, ai_session, request_id + ":workflow",
-                                                         facts, prediction_report, response)
+                                                         facts, prediction_report, response, exploration=exploration)
                 else:
                     response = ai.describe_result(settings, ai_session, request_id + ":describe", topic, response)
         except ai.Unavailable as error:

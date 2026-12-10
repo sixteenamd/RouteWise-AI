@@ -329,7 +329,7 @@ def explain_recommendation(settings, session, request_id, facts, *, transport=No
     )
 
 
-def add_prediction_context(settings, session, request_id, facts, report, response, *, transport=None):
+def add_prediction_context(settings, session, request_id, facts, report, response, *, exploration=None, transport=None):
     """Select an additional locally written paragraph. Generated claims never enter the reply."""
     labels = {key: label for key, label in FOCUS_LABELS.items() if key != facts["focus"]}
     focus = request_json(
@@ -340,4 +340,4 @@ def add_prediction_context(settings, session, request_id, facts, report, respons
     )
     if focus == "unchanged":
         return response
-    return f"{response}\n\n{labels[focus]}\n{evaluation_text(focus, report)}"
+    return f"{response}\n\n{labels[focus]}\n{evaluation_text(focus, report, exploration)}"
