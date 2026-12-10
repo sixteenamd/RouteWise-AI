@@ -24,7 +24,12 @@ def load_public_simulation():
     return load_bundle(BUNDLE.with_name("us_simulation_public"), PUBLIC_MANIFEST_DIGEST)
 
 
-def load_bundle(directory, digest):
+def load_public_report():
+    """Read the reviewed evaluation even if the estimator is unavailable."""
+    return load_report(BUNDLE.with_name("us_simulation_public"), PUBLIC_MANIFEST_DIGEST)
+
+
+def load_report(directory, digest):
     payload = (directory / "results.json").read_bytes()
     if sha256(payload).hexdigest() != digest:
         raise ValueError("Synthetic simulation manifest checksum mismatch.")
@@ -34,6 +39,11 @@ def load_bundle(directory, digest):
     if report.get("config", {}).get("public_profile"):
         if sha256((REFERENCES / "shipping_v1.json").read_bytes()).hexdigest() != report.get("reference_sha256"):
             raise ValueError("Public data reference checksum mismatch.")
+    return report
+
+
+def load_bundle(directory, digest):
+    report = load_report(directory, digest)
     models = (directory / "models.skops").read_bytes()
     if sha256(models).hexdigest() != report["models_sha256"]:
         raise ValueError("Synthetic simulation model checksum mismatch.")

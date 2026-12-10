@@ -12,10 +12,11 @@ from src.education.history import search, similar
 from src.education.prediction import (
     cheapest_details, price_matches, recommendation, service_name,
 )
+from src.education.prediction_workflow import explain_workflow, workflow_focus
 from src.education.pricing import option_estimate, price_label
 
 INTENTS = (
-    "weather", "usps", "snow", "weather_scenario", "prediction", "recommendation", "similar", "cost", "history",
+    "weather", "usps", "snow", "weather_scenario", "prediction", "prediction_workflow", "recommendation", "similar", "cost", "history",
     *HISTORY_INTENTS, "customer_deadline", "missed_customer_deadlines", "actual_transit", "transit_comparison", "pricing", "most_used", "spending", "tracking", "lowest_risk", "general",
 )
 STATE_NAMES = dict(zip(
@@ -77,7 +78,8 @@ def offline_intent(text, prior=None):
     history_topic = history_intent(question)
     if history_topic:
         return history_topic
-    if POSTAL_CARRIER.search(question) and SERVICE_PROBLEM.search(question) and not re.search(
+    focus = workflow_focus(question)
+    if not focus and POSTAL_CARRIER.search(question) and SERVICE_PROBLEM.search(question) and not re.search(
         r"\b(?:modeled|simulated|synthetic|scenario)\b", question
     ):
         return "usps"
@@ -85,6 +87,8 @@ def offline_intent(text, prior=None):
     if scenario and any(word in question for word in ("change", "prediction", "what if", "happens if", "impact",
                                                        "modeled", "synthetic", "scenario")):
         return "snow" if scenario == "Snowstorm" else "weather_scenario"
+    if focus:
+        return "prediction_workflow"
     if re.search(r"\b(?:shipments|packages)\b", question) and re.search(
         r"\b(?:missed|did not meet|didn't meet)\b", question
     ) and re.search(r"\b(?:deadline|requested delivery date)\b", question):
@@ -127,7 +131,9 @@ def offline_intent(text, prior=None):
 
 
 def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict,
-           tracking=(), conditions=(), today=None):
+           tracking=(), conditions=(), today=None, prediction_report=None):
+    if intent == "prediction_workflow":
+        return explain_workflow(workflow_focus(question) or "workflow", shipment, result, prediction_report)
     if intent in HISTORY_INTENTS:
         return historical_answer(intent, question.casefold(), records, tracking, shipment, today)
     if intent == "usps":

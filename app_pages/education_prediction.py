@@ -166,8 +166,14 @@ def show_result(result):
     render_conditions(shipment, result["origin"], result["destination"])
     render_advisories(result["origin"], result["destination"])
     weather, scenario_rows = render_weather_scenarios(selected)
+    result["weather"] = weather
     render_save(result, selected, weather, quotes_by_service)
+    def open_workflow():
+        st.session_state["delivery_section"] = "Model Lab & Methodology"
+        st.session_state["research_area"] = "Prediction Workflow"
+
     with st.expander("How RouteWise Calculates This"):
+        st.button("Explore prediction workflow", on_click=open_workflow)
         st.write(SYNTHETIC_NOTICE)
         if shipment.get("deliver_by"):
             st.write(METHOD)
