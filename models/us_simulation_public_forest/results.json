@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "kind": "synthetic_us_parcel_duration_exploration",
+  "duration_model": "random_forest",
+  "parent_manifest_sha256": "755643bc2107cb29f070201f6e045701f4a33bf68d69a34557189d52d49268a5",
+  "reference_sha256": "d23af9a062e29a935f34db059b7997a76bafeb68d8b18562e61bcb46072bffd3",
+  "config": {
+    "seed": 4219,
+    "rows_per_period": 4000,
+    "weather_scale": 1.0,
+    "disruption_probability": 0.09,
+    "fixed_slowdown_days": 0.0,
+    "unresolved_probability": 0.04,
+    "public_profile": true
+  },
+  "stress_config": {
+    "seed": 4220,
+    "rows_per_period": 4000,
+    "weather_scale": 1.8,
+    "disruption_probability": 0.24,
+    "fixed_slowdown_days": 1.4,
+    "unresolved_probability": 0.04,
+    "public_profile": true
+  },
+  "cohort_years": {
+    "fit": 2022,
+    "calibration": 2023,
+    "selection": 2024,
+    "holdout": 2025
+  },
+  "rows": {
+    "fit": 3853,
+    "calibration": 3845,
+    "holdout": 3851,
+    "selection": 3853,
+    "stress": 3845
+  },
+  "estimator_settings": {
+    "bootstrap": true,
+    "ccp_alpha": 0.0,
+    "criterion": "squared_error",
+    "max_depth": 6,
+    "max_features": 1.0,
+    "max_leaf_nodes": null,
+    "max_samples": null,
+    "min_impurity_decrease": 0.0,
+    "min_samples_leaf": 25,
+    "min_samples_split": 2,
+    "min_weight_fraction_leaf": 0.0,
+    "monotonic_cst": null,
+    "n_estimators": 40,
+    "n_jobs": 1,
+    "oob_score": false,
+    "random_state": 4219,
+    "verbose": 0,
+    "warm_start": false
+  },
+  "library_versions": {
+    "scikit-learn": "1.7.2",
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "skops": "0.13.0"
+  },
+  "interval_nominal_coverage": 0.9,
+  "interval_radius_days": 1.9831297957979825,
+  "selection_mae_days": 0.9379961840389054,
+  "holdout": {
+    "mae_days": 0.9593897346060238,
+    "rmse_days": 1.3161515506104808,
+    "baseline_mae_days": 1.6883709858911107,
+    "baseline_rmse_days": 2.05362901410793,
+    "interval_holdout_coverage": 0.8901584004154764
+  },
+  "stress": {
+    "mae_days": 2.5455311035878543,
+    "rmse_days": 3.057359372105015,
+    "baseline_mae_days": 2.672518422193325,
+    "baseline_rmse_days": 3.3817501276311464,
+    "interval_holdout_coverage": 0.44187256176853057
+  },
+  "delta_from_published_days": {
+    "selection_mae": 0.0,
+    "holdout_mae": 0.0,
+    "holdout_rmse": 0.0
+  },
+  "model_sha256": "235cb1742631911c14a591fa501e464c00b72522d663bfc9231e44b6729885e5"
+}
