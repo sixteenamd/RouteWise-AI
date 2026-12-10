@@ -2,14 +2,18 @@
 import streamlit as st
 
 from app_pages.industry_research import industry_research
+from app_pages.prediction_workflow import render as render_workflow
 from app_pages.routing_research import render as render_routing
 from app_pages.us_simulation_lab import render as render_simulation
 
 
 def render():
     areas = ("U.S. Delivery Prediction", "U.S. Last-Mile Routing",
-             "U.S. Delivery Simulation Lab", "Historical Industry Research")
+             "U.S. Delivery Simulation Lab", "Historical Industry Research", "Prediction Workflow")
     area = st.radio("Research area", areas, horizontal=True, key="research_area")
+    if area == "Prediction Workflow":
+        render_workflow()
+        return
     if area == areas[1]:
         render_routing()
         return

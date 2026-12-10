@@ -83,6 +83,7 @@ is `app.py`, pages live in `app_pages/`, and shared logic lives in `src/`.
 
 ## Project references
 
+- [Prediction workflow and reviewed model comparison](PREDICTION_WORKFLOW.md)
 - [Public shipping data and synthetic evaluation](PUBLIC_SHIPPING_DATA.md)
 - [Delivery deadline methodology](DELIVERY_DEADLINES.md)
 - [Academic dataset and reproduction](ACADEMIC_SUBMISSION.md)

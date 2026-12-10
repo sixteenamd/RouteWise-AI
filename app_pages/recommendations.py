@@ -17,6 +17,7 @@ from src.education.demo_history import AS_OF, PROFILE
 from src.education.assistant import USPS_UNCHECKED, answer as tool_answer, offline_intent
 from src.education import openai_intent as ai
 from src.education.prediction import model_comparison, recommendation, service_name
+from src.education.prediction_workflow import explanation_context, reviewed_report, workflow_focus
 from src.education.tracking import tracking_records
 from src.us_simulation.lab import load_simulation
 
@@ -28,6 +29,8 @@ st.title("Ask RouteWise")
 PROMPTS = (
     "Why did you recommend this carrier for my current shipment?",
     "What is the cheapest option that meets my deadline?",
+    "How did RouteWise predict this delivery time?",
+    "What does the predicted interval mean?",
     "What happens if there is a snowstorm?",
     "How much did I spend on shipping last month?",
     "What did I pay the last time I sent a similar package to Denver?",
@@ -93,8 +96,12 @@ if settings.ready:
                 st.warning(str(error))
     connection = st.session_state["routewise_ai_state"]
     if connection == ai.ONLINE:
-        use_ai = st.checkbox("Use OpenAI for this conversation", key="routewise_ai_opt_in",
-                             help="Sends shipping keywords. For current recommendations, also sends selected shipment and modeled recommendation details to OpenAI; no ZIP codes or history are sent.")
+        use_ai = st.checkbox(
+            "Use OpenAI for this conversation", key="routewise_ai_opt_in",
+            help="Sends shipping keywords. Recommendation explanations also send selected shipment and modeled "
+                 "results. Prediction workflow questions can send model names and selected synthetic service, "
+                 "weather, duration, interval and risk. ZIP codes and history stay local.",
+        )
 elif settings.enabled:
     st.caption("Check the API key, model and spending-cap settings to configure OpenAI.")
 status_holder = st.empty()
@@ -143,8 +150,8 @@ if question and question.strip():
     prior = st.session_state["guidance_topic"]
     topic = offline_intent(question, prior)
     request_id = uuid4().hex
-    used_online = False
-    if use_ai:
+    used_online = use_ai and topic == "prediction_workflow"
+    if use_ai and not used_online:
         try:
             with st.spinner("Choosing a shipping analysis…"):
                 suggested = ai.choose_tool(settings, ai_session, request_id + ":route", question, prior)
@@ -154,6 +161,7 @@ if question and question.strip():
             st.session_state["routewise_ai_state"] = error.state
             status_holder.caption(error.state)
             st.warning(str(error))
+    prediction_report = reviewed_report() if topic == "prediction_workflow" else None
     response = None
     if topic != "general":
         relevant = (result["origin"], result["destination"]) if result else ()
@@ -192,6 +200,7 @@ if question and question.strip():
                 topic, question, records=records, shipment=shipment, result=result,
                 quotes=quotes, alerts=alerts, usps_note=st.session_state.get("education_usps_note", ""),
                 predict=reevaluate, tracking=tracking, today=AS_OF if store.demo else None,
+                prediction_report=prediction_report,
                 conditions=conditions["endpoints"] if conditions.get("shipment") == shipment and conditions else (),
             )
     if response is None:
@@ -231,7 +240,13 @@ if question and question.strip():
     elif used_online and topic != "usps":
         try:
             with st.spinner("Organizing the verified results…"):
-                response = ai.describe_result(settings, ai_session, request_id + ":describe", topic, response)
+                if topic == "prediction_workflow":
+                    focus = workflow_focus(question) or "workflow"
+                    facts = explanation_context(focus, shipment, result, prediction_report)
+                    response = ai.add_prediction_context(settings, ai_session, request_id + ":workflow",
+                                                         facts, prediction_report, response)
+                else:
+                    response = ai.describe_result(settings, ai_session, request_id + ":describe", topic, response)
         except ai.Unavailable as error:
             st.session_state["routewise_ai_state"] = error.state
             status_holder.caption(error.state)
