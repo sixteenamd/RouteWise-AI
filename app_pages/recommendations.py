@@ -223,7 +223,7 @@ if question and question.strip():
                 }
                 with st.spinner("Explaining the recommendation…"):
                     explanation = ai.explain_recommendation(settings, ai_session, request_id + ":explain", facts)
-                response = f"{explanation}\n\nVerified comparison: {response}"
+                response = f"{explanation}\n\nLocal comparison: {response}"
         except ai.Unavailable as error:
             st.session_state["routewise_ai_state"] = error.state
             status_holder.caption(error.state)
