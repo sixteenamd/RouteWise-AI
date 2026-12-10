@@ -203,7 +203,7 @@ def test_artifact_requires_review_digest_and_coverage(tmp_path):
     model.predict.assert_not_called()
 
 
-@pytest.mark.parametrize("previous_area", [None, "U.S. Delivery Prediction"])
+@pytest.mark.parametrize("previous_area", [None, "U.S. Delivery Prediction", "Prediction Workflow"])
 def test_model_lab_defaults_to_prediction_workflow(previous_area):
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
     app.switch_page("app_pages/ml_predictions.py").run()
@@ -211,11 +211,12 @@ def test_model_lab_defaults_to_prediction_workflow(previous_area):
         app.session_state["research_area"] = previous_area
     app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
     assert not app.exception
-    assert app.radio(key="research_area").value == "Prediction Workflow"
+    assert app.radio(key="research_area").value == "Modeling & Prediction Workflow"
     assert app.radio(key="research_area").options == [
-        "Prediction Workflow", "U.S. Last-Mile Routing", "U.S. Delivery Simulation Lab", "Historical Industry Research",
+        "Modeling & Prediction Workflow", "U.S. Last-Mile Routing",
+        "U.S. Delivery Simulation Lab", "Historical Industry Research",
     ]
-    assert any(item.value == "Prediction Workflow" for item in app.subheader)
+    assert any(item.value == "Modeling & Prediction Workflow" for item in app.subheader)
 
 
 @pytest.mark.parametrize("objective", ["duration", "delay"])

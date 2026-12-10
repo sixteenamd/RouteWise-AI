@@ -11,7 +11,9 @@ from streamlit.testing.v1 import AppTest
 from src.education import openai_intent as ai
 from src.education.assistant import offline_intent
 from app_pages.premium_comparison import compare
-from src.education.prediction_workflow import ATTRIBUTION, current_case, explore_duration, workflow_focus
+from src.education.prediction_workflow import (
+    ATTRIBUTION, current_case, difference_text, duration_comparison, explore_duration, workflow_focus,
+)
 from src.us_simulation import lab
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
@@ -21,6 +23,8 @@ QUESTIONS = [
     ("Why was Ridge selected instead of the random forest?", "models", "0.889 vs 0.938 days"),
     ("What does the predicted interval mean?", "interval", "89.6%"),
     ("How should I interpret the delay risk?", "risk", "does not measure the chance of missing your Deliver by date"),
+    ("How do the models differ for this shipment?", "models", "Random forest − Ridge:"),
+    ("What do MAE and interval coverage mean?", "metrics", "0.921 days MAE"),
 ]
 
 
@@ -37,14 +41,33 @@ def analyze(app):
 
 def explore(app):
     app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
-    return app.radio(key="research_area").set_value("Prediction Workflow").run()
+    return app.radio(key="research_area").set_value("Modeling & Prediction Workflow").run()
+
+
+def test_learning_tab_distinguishes_general_practice_from_project_methods():
+    app = explore(AppTest.from_file(APP, default_timeout=20).run().switch_page("app_pages/ml_predictions.py").run())
+    assert not app.exception
+    assert [tab.label for tab in app.tabs] == ["Compare predictions", "Learn the workflow"]
+    lessons = app.tabs[1].expander
+    assert [item.label.split(". ", 1)[1] for item in lessons] == [
+        "Define the problem", "Understand the data", "Prepare the data", "Choose a model",
+        "Train and tune", "Evaluate", "Interpret and use results", "Improve and monitor",
+    ]
+    assert all(item.markdown[0].value == "**In practice**" and item.markdown[2].value == "**In RouteWise**"
+               for item in lessons)
+    assert any("did not run a hyperparameter search" in x.value for x in lessons[4].markdown)
+    assert any("3,851 holdout deliveries" in x.value for x in lessons[5].markdown)
 
 
 def test_model_selector_explores_current_shipment_without_changing_rankings_or_saved_decisions(monkeypatch):
     monkeypatch.delenv("ROUTEWISE_HISTORY_DB", raising=False)
     app = analyze(AppTest.from_file(APP, default_timeout=20).run())
     app.button(key="rw_delivery_UPS").click().run()
+    app.radio(key="rw_service_delivery_UPS").set_value(("UPS", "2ND_DAY_AIR")).run()
+    shipment = app.session_state["shipment"]
+    express = explore_duration(shipment, app.session_state["education_result"], "random_forest")
     app.radio(key="rw_service_delivery_UPS").set_value(("UPS", "GROUND")).run()
+    clear_ground = explore_duration(shipment, app.session_state["education_result"], "random_forest")
     app.selectbox(key="rw_weather_scenario").set_value("Snowstorm").run()
     next(button for button in app.button if button.label == "Save shipment decision").click().run()
     history = app.session_state["education_ephemeral_history"]
@@ -57,15 +80,22 @@ def test_model_selector_explores_current_shipment_without_changing_rankings_or_s
 
     next(button for button in app.button if button.label == "Explore prediction workflow").click().run()
     assert not app.exception
-    assert app.radio(key="research_area").value == "Prediction Workflow"
+    assert app.radio(key="research_area").value == "Modeling & Prediction Workflow"
     selector = next(field for field in app.selectbox if field.label == "Delivery-time model to explore")
     assert selector.value == "ridge"
-    assert any(f"UPS Ground · Snowstorm · **{case['days']:.1f} modeled days**" in x.value for x in app.markdown)
+    assert any(f"UPS Ground · Snowstorm · **{case['days']:.2f} modeled days**" in x.value for x in app.markdown)
     assert any(f"{case['delay_risk']:.1%} modeled service-deadline miss risk" in x.value for x in app.caption)
+    ridge, candidate = duration_comparison(shipment, before)
+    estimate = candidate.case["days"]
+    assert express.option["service"] == "2ND_DAY_AIR"
+    assert clear_ground.option["service"] == candidate.option["service"] == "GROUND"
+    assert clear_ground.case["weather"] == "Clear" and candidate.case["weather"] == "Snowstorm"
+    assert clear_ground.case["days"] != estimate
+    difference = difference_text(ridge, candidate)
+    assert any(difference == x.value for x in app.caption)
+    assert any(f"**{estimate:.2f} modeled days**" in x.value for x in app.markdown)
 
     selector.set_value("random_forest").run()
-    candidate = explore_duration(shipment, before, "random_forest")
-    estimate = candidate.case["days"]
     low, high = candidate.case["interval"]
     forest, report = lab.load_public_forest()
     production, _ = lab.load_public_simulation()
@@ -76,9 +106,10 @@ def test_model_selector_explores_current_shipment_without_changing_rankings_or_s
     assert case["interval"][1] - case["days"] == pytest.approx(production["duration"][2])
     assert candidate.case["delay_risk"] == case["delay_risk"]
     assert any("Random forest · Exploratory current shipment" in x.value for x in app.markdown)
-    assert any(f"UPS Ground · Snowstorm · **{estimate:.1f} modeled days** · **{low:.1f}–{high:.1f} days**"
+    assert any(f"UPS Ground · Snowstorm · **{estimate:.2f} modeled days** · **{low:.2f}–{high:.2f} days**"
                in x.value for x in app.markdown)
     assert any("Random forest interval coverage · **89.0%**" in x.value for x in app.markdown)
+    assert any(difference == x.value for x in app.caption)
     assert app.session_state["education_result"] == before
     assert compare(app.session_state["education_result"], []) == comparison
     assert app.session_state["shipment"] == shipment
@@ -121,14 +152,14 @@ def test_offline_explanations_use_the_current_shipment_and_scenario(monkeypatch)
     option, case = current_case(shipment, saved)
     assert current_case(shipment | {"weight": 17}, saved) is None
     app.switch_page("app_pages/recommendations.py").run()
-    for question, _, expected in QUESTIONS:
+    for question, focus, expected in QUESTIONS:
         app.chat_input[0].set_value(question).run()
         assert not app.exception
         reply = app.session_state["guidance_messages"][-1][1]
         assert expected in reply
-        assert f"Snowstorm. Ridge regression estimated {case['days']:.1f} days" in reply
+        assert f"Snowstorm. Ridge regression estimated {case['days']:.2f} days" in reply
         assert "Synthetic-data simulation" in reply
-        if question == QUESTIONS[-1][0]:
+        if focus == "risk":
             assert f"simulated deadline maps to {option['deadline']}" in reply
             assert f"Requested {requested}" in reply
     assert any(ai.OFFLINE in element.value for element in app.caption)
@@ -218,14 +249,18 @@ def test_forest_recomputes_after_edit_and_assistant_uses_the_new_interval(monkey
 
     explore(app)
     assert app.selectbox(key="rw_exploration_duration_picker").value == "random_forest"
-    assert any(f"**{current.case['days']:.1f} modeled days** · **{low:.1f}–{high:.1f} days**"
+    assert any(f"**{current.case['days']:.2f} modeled days** · **{low:.2f}–{high:.2f} days**"
                in x.value for x in app.markdown)
     app.switch_page("app_pages/recommendations.py").run()
     app.chat_input[0].set_value("What does the random forest interval mean?").run()
     reply = app.session_state["guidance_messages"][-1][1]
-    assert f"Random forest estimated {current.case['days']:.1f} days" in reply
-    assert f"{low:.1f}–{high:.1f} day interval" in reply
+    assert f"Random forest estimated {current.case['days']:.2f} days" in reply
+    assert f"{low:.2f}–{high:.2f} day interval" in reply
     assert "89.0%" in reply and "44.2%" in reply and "Calibrated logistic regression separately" in reply
+    app.chat_input[0].set_value("What do the metrics mean?").run()
+    reply = app.session_state["guidance_messages"][-1][1]
+    assert "Random forest scored 0.959 days MAE" in reply and "1.316 days RMSE" in reply
+    assert "training-median baseline" in reply and "89.0%" in reply
 
 
 def test_forest_missing_after_success_falls_back_in_the_ui_and_offline_assistant(monkeypatch, tmp_path):
@@ -241,6 +276,7 @@ def test_forest_missing_after_success_falls_back_in_the_ui_and_offline_assistant
     assert any("Random forest artifact unavailable" in x.value for x in app.warning)
     assert any("Ridge regression · Current shipment" in x.value for x in app.markdown)
     assert not any("Random forest · Exploratory current shipment" in x.value for x in app.markdown)
+    assert not any("Random forest − Ridge:" in x.value for x in app.caption)
     app.switch_page("app_pages/recommendations.py").run()
     app.chat_input[0].set_value("How did RouteWise predict this delivery time?").run()
     reply = app.session_state["guidance_messages"][-1][1]

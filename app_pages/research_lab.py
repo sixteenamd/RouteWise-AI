@@ -5,11 +5,12 @@ from app_pages.industry_research import industry_research
 from app_pages.prediction_workflow import render as render_workflow
 from app_pages.routing_research import render as render_routing
 from app_pages.us_simulation_lab import render as render_simulation
+from src.education.prediction_workflow import WORKFLOW_TAB
 
 
 def render():
     areas = {
-        "Prediction Workflow": render_workflow,
+        WORKFLOW_TAB: render_workflow,
         "U.S. Last-Mile Routing": render_routing,
         "U.S. Delivery Simulation Lab": render_simulation,
         "Historical Industry Research": industry_research,

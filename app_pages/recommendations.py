@@ -18,7 +18,7 @@ from src.education.assistant import USPS_UNCHECKED, answer as tool_answer, offli
 from src.education import openai_intent as ai
 from src.education.prediction import model_comparison, recommendation, service_name
 from src.education.prediction_workflow import (
-    DURATION_MODEL_KEY, explanation_context, explore_duration, reviewed_report, workflow_focus,
+    DURATION_MODEL_KEY, duration_comparison, explanation_context, explore_duration, reviewed_report, workflow_focus,
 )
 from src.education.tracking import tracking_records
 from src.us_simulation.lab import load_simulation
@@ -33,6 +33,8 @@ PROMPTS = (
     "What is the cheapest option that meets my deadline?",
     "How did RouteWise predict this delivery time?",
     "What does the predicted interval mean?",
+    "How do the models differ for this shipment?",
+    "What do MAE and interval coverage mean?",
     "What happens if there is a snowstorm?",
     "How much did I spend on shipping last month?",
     "What did I pay the last time I sent a similar package to Denver?",
@@ -163,10 +165,16 @@ if question and question.strip():
             st.session_state["routewise_ai_state"] = error.state
             status_holder.caption(error.state)
             st.warning(str(error))
-    prediction_report, exploration = None, None
+    prediction_report, exploration, comparison = None, None, None
     if topic == "prediction_workflow":
+        focus = workflow_focus(question) or "workflow"
+        selected_model = st.session_state.get(DURATION_MODEL_KEY, "ridge")
         prediction_report = reviewed_report()
-        exploration = explore_duration(shipment, result, st.session_state.get(DURATION_MODEL_KEY, "ridge"))
+        if focus == "models":
+            comparison = duration_comparison(shipment, result)
+            exploration = comparison[1] if selected_model == "random_forest" else comparison[0]
+        else:
+            exploration = explore_duration(shipment, result, selected_model)
     response = None
     if topic != "general":
         relevant = (result["origin"], result["destination"]) if result else ()
@@ -205,7 +213,7 @@ if question and question.strip():
                 topic, question, records=records, shipment=shipment, result=result,
                 quotes=quotes, alerts=alerts, usps_note=st.session_state.get("education_usps_note", ""),
                 predict=reevaluate, tracking=tracking, today=AS_OF if store.demo else None,
-                prediction_report=prediction_report, exploration=exploration,
+                prediction_report=prediction_report, exploration=exploration, comparison=comparison,
                 conditions=conditions["endpoints"] if conditions.get("shipment") == shipment and conditions else (),
             )
     if response is None:
@@ -246,7 +254,6 @@ if question and question.strip():
         try:
             with st.spinner("Organizing the verified results…"):
                 if topic == "prediction_workflow":
-                    focus = workflow_focus(question) or "workflow"
                     facts = explanation_context(focus, prediction_report, exploration)
                     response = ai.add_prediction_context(settings, ai_session, request_id + ":workflow",
                                                          facts, prediction_report, response, exploration=exploration)

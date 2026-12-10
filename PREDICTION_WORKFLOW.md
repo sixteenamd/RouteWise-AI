@@ -1,14 +1,20 @@
 # How RouteWise predicts delivery time and service-deadline risk
 
-Open **Delivery Dashboard → Model Lab & Methodology → Prediction Workflow**.
+Open **Delivery Dashboard → Model Lab & Methodology → Modeling & Prediction Workflow**.
 From a shipment dashboard you can also open **How RouteWise Calculates This**
 and select **Explore prediction workflow**. Ridge is the default. Choose
-**Random forest** to run a separate duration estimate for the current shipment
-and the service and weather scenario you last explored in Shipping decision.
-The forest panel shows its own interval. Shipping decisions, rankings and
-recommendations continue to use Ridge. If the forest artifact is unavailable,
-the panel explains the failure and shows the Ridge result. Ask RouteWise
-explains the model and result shown in the explorer.
+**Random forest** to focus on an exploratory duration estimate. **Compare
+predictions** shows both estimates, their own intervals, and the forest-minus-Ridge
+difference for the same shipment, service, and weather scenario. The chosen
+model supplies the illustrative arrival window shown in the explorer. **Learn
+the workflow** walks through eight modeling steps, with general practice and
+the project’s own methods shown in each step.
+
+Shipping decisions, rankings and recommendations continue to use Ridge. If the
+forest artifact is unavailable, the panel explains the failure and shows the
+Ridge result. The comparison cannot establish how much a particular input
+affected the result. Ask RouteWise can explain the selected model, compare
+both outputs for the current inputs, and define the evaluation metrics.
 
 ## What goes into a prediction
 
@@ -53,7 +59,12 @@ before scaling them. Preprocessing is fitted only on the training cohort.
 | 2024 | Compare Ridge and random forest by MAE using outcomes observed before 2025 | 3,853 |
 | 2025 | Evaluate the chosen models on a separate chronological holdout | 3,851 |
 
-Ridge had the lower 2024 selection MAE. The 2025 results summarize performance
+The project compared two fixed candidates by 2024 selection MAE. Ridge used
+regularization strength 10 with the LSQR solver. Random forest used 40 trees,
+maximum depth 6, at least 25 training samples per leaf, and seed 4219. A general
+modeling project might test multiple settings per candidate on validation data.
+This project compared the two configurations without a hyperparameter search.
+Ridge had the lower selection MAE. The 2025 results summarize performance
 after selection. The dashboard artifact stores only the chosen Ridge pipeline
 and a separate logistic regression classifier with sigmoid calibration for
 service-deadline miss risk. The separate exploratory artifact retains the
@@ -104,7 +115,10 @@ pipeline. [Dashboard evaluation](models/us_simulation_public/results.json) ·
 The stress set raises weather penalties, handling time, and disruption rates
 inside the simulator. The results illustrate sensitivity to those changes.
 The model has not been trained or validated on actual carrier delivery
-outcomes. Real-world accuracy and calibration remain unverified.
+outcomes. Before operational use, obtain permissioned shipment records and
+independently validate duration errors and interval coverage on later real
+shipments. Track changes in route and service mix, review errors after outcomes
+arrive, and revalidate or recalibrate when coverage or errors drift.
 
 ## Reproduction and assistant privacy
 

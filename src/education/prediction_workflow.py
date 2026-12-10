@@ -9,8 +9,11 @@ from skops.io.exceptions import UntrustedTypesFoundException
 from src.education.deadline import arrival_window, deadline_note
 from src.education.prediction import SYNTHETIC_NOTICE, option_key, service_name
 from src.us_prediction.train import ALPHA
-from src.us_simulation.lab import load_public_forest, load_public_report, predict_duration_scenario
+from src.us_simulation.lab import (
+    load_public_forest, load_public_forest_report, load_public_report, predict_duration_scenario,
+)
 
+WORKFLOW_TAB = "Modeling & Prediction Workflow"
 MODEL_LABELS = {"ridge": "Ridge regression", "random_forest": "Random forest"}
 DURATION_MODEL_KEY = "rw_exploration_duration_model"
 FOREST_FALLBACK = "Random forest artifact unavailable. Showing the reviewed Ridge result."
@@ -19,6 +22,18 @@ DURATION_METHOD = {
              "It penalizes large weights during training.",
     "random_forest": "Random forest averages 40 decision trees. Each tree uses rules learned from simulated "
                      "shipments to estimate the elapsed delivery time.",
+}
+FIXED_SETTINGS = (
+    "RouteWise compared two fixed candidates using 2024 selection MAE. Ridge used regularization strength 10 "
+    "and the LSQR solver. The forest used 40 trees, a maximum depth of 6, at least 25 training examples per leaf, "
+    "and a fixed seed of 4219. The project did not run a hyperparameter search."
+)
+METRIC_GLOSSARY = {
+    "MAE": "Mean absolute error is the average size of a delivery-time miss in days. Lower is better.",
+    "RMSE": "Root mean squared error is measured in days and gives large misses more weight. Lower is better.",
+    "Interval coverage": "Interval coverage is the share of outcomes inside their predicted intervals.",
+    "Brier score": "Brier is mean squared probability error. Lower is better.",
+    "Average precision": "Average precision summarizes how well scores rank late cases and depends on their frequency.",
 }
 DELAY_MODEL = "Calibrated logistic regression"
 NOMINAL_COVERAGE = 1 - ALPHA
@@ -63,6 +78,7 @@ FOCUS_LABELS = {
     "inputs": "Inputs and assumptions",
     "models": "Why the duration model was selected",
     "interval": "What the interval covers",
+    "metrics": "How to read the evaluation metrics",
     "risk": "What the delay risk measures",
 }
 
@@ -74,10 +90,21 @@ def reviewed_report():
         return None
 
 
+def reviewed_forest_report():
+    try:
+        return load_public_forest_report()
+    except (OSError, ValueError):
+        return None
+
+
 def workflow_focus(text):
     question = text.casefold()
-    if re.search(r"\b(?:model selection|which model|why .*ridge|why .*random forest)\b", question):
+    if re.search(r"\b(?:model selection|which model|why .*ridge|why .*random forest|compare (?:the )?models|"
+                 r"models? (?:differ|difference|compare)|difference between (?:the )?models)\b", question):
         return "models"
+    if re.search(r"\b(?:mae|rmse|brier|average precision|interval coverage|holdout|what do (?:the )?metrics mean|"
+                 r"(?:evaluation|model|synthetic) metrics)\b", question):
+        return "metrics"
     if re.search(r"\b(?:interval|margin of error)\b", question) and not re.search(
         r"\b(?:price|pricing|cost)\b", question
     ):
@@ -90,7 +117,8 @@ def workflow_focus(text):
         r"\b(?:model|predict\w*|estimat\w*)\b", question
     ):
         return "inputs"
-    if re.search(r"\b(?:prediction workflow|how (?:was|were|is|are) .*train\w*|how (?:did|does|was|is) .*predict\w*|how .*predict .*delivery)\b", question):
+    if re.search(r"\b(?:prediction workflow|model train\w*|how (?:was|were|is|are) .*train\w*|"
+                 r"how (?:did|does|was|is) .*predict\w*|how .*predict .*delivery)\b", question):
         return "workflow"
     if re.search(r"\b(?:ridge|random forest)\b", question):
         return "models"
@@ -137,6 +165,18 @@ def explore_duration(shipment, result, selected_model="ridge"):
     return DurationExploration("random_forest", option, case | duration, forest_report=report)
 
 
+def duration_comparison(shipment, result):
+    ridge = explore_duration(shipment, result)
+    return ridge, explore_duration(shipment, result, "random_forest") if ridge else None
+
+
+def difference_text(ridge, forest):
+    if not ridge or not forest or forest.forest_unavailable:
+        return None
+    difference = round(forest.case["days"] - ridge.case["days"], 2) or 0.0
+    return f"Random forest − Ridge: {difference:+.2f} modeled days for the same shipment, service, and weather."
+
+
 def duration_rows(report):
     duration = report["objectives"]["duration"]
     active = report["duration_model"]
@@ -146,9 +186,12 @@ def duration_rows(report):
 
 def evaluation_text(focus, report, exploration=None):
     if focus in ("workflow", "inputs"):
-        return TRAINING if focus == "workflow" else " ".join((INPUTS, PUBLIC_INPUTS, EXCLUDED_INPUTS, ATTRIBUTION))
+        return f"{TRAINING} {FIXED_SETTINGS}" if focus == "workflow" else " ".join(
+            (INPUTS, PUBLIC_INPUTS, EXCLUDED_INPUTS, ATTRIBUTION)
+        )
     if report is None:
-        definition = {"models": DURATION, "interval": INTERVAL, "risk": RISK}[focus]
+        definition = {"models": DURATION, "interval": INTERVAL, "risk": RISK,
+                      "metrics": " ".join(METRIC_GLOSSARY.values())}[focus]
         return f"{definition} The reviewed model report is unavailable."
     duration, delay = (report["objectives"][key] for key in ("duration", "delay"))
     if focus == "models":
@@ -158,26 +201,38 @@ def evaluation_text(focus, report, exploration=None):
             f"{MODEL_LABELS[active]} was selected because its 2024 synthetic selection MAE was lower "
             f"({selection[active]:.3f} vs {selection[other]:.3f} days for {MODEL_LABELS[other]}). "
             f"On the separate 2025 synthetic holdout, MAE was {final['mae_days']:.3f} and "
-            f"{alternative['mae_days']:.3f} days respectively. MAE is the average absolute error in days. "
+            f"{alternative['mae_days']:.3f} days respectively. {METRIC_GLOSSARY['MAE']} "
+            f"{DURATION_METHOD[active]} {DURATION_METHOD[other]} "
             "Random forest is available for duration exploration when its separate reviewed artifact can load. "
             f"{DELAY_MODEL} is the separate service-deadline risk model."
         )
-    if focus == "interval":
+    if focus in ("interval", "metrics"):
         if exploration and exploration.forest_report:
             duration = exploration.forest_report
         name = MODEL_LABELS[exploration.model] if exploration else MODEL_LABELS[report["duration_model"]]
-        return (f"{INTERVAL} {name} covered {duration['holdout']['interval_holdout_coverage']:.1%} "
-                f"of the 2025 synthetic holdout and {duration['stress']['interval_holdout_coverage']:.1%} "
-                "under the shifted synthetic stress test.")
+        holdout = duration["holdout"]
+        coverage = (f"{name} covered {holdout['interval_holdout_coverage']:.1%} of the 2025 synthetic holdout "
+                    f"and {duration['stress']['interval_holdout_coverage']:.1%} under the shifted synthetic stress test.")
+        if focus == "interval":
+            return f"{INTERVAL} {coverage}"
+        return (
+            f"{name} scored {holdout['mae_days']:.3f} days MAE and {holdout['rmse_days']:.3f} days RMSE on the "
+            f"2025 synthetic holdout. The training-median baseline scored {holdout['baseline_mae_days']:.3f} "
+            f"days MAE. {coverage} " + " ".join(METRIC_GLOSSARY.values())
+        )
     return (f"{RISK} The 2025 synthetic holdout Brier score was {delay['holdout']['brier']:.3f} "
             f"against {delay['holdout']['baseline_brier']:.3f} for a constant late-rate baseline. "
             f"The stress score was {delay['stress']['brier']:.3f}. "
             "Brier is the mean squared probability error. Lower is better.")
 
 
-def explain_workflow(focus, shipment, result, report, exploration=None):
+def explain_workflow(focus, shipment, result, report, exploration=None, comparison=None):
     exploration = exploration or explore_duration(shipment, result)
     paragraphs = [evaluation_text(focus, report, exploration)]
+    if focus == "models" and comparison:
+        gap = difference_text(*comparison)
+        if gap:
+            paragraphs.append(f"{gap} {ATTRIBUTION}")
     if focus == "workflow":
         paragraphs.append(f"{DURATION} {INPUTS} {RISK} {ATTRIBUTION}")
     if exploration:
@@ -185,8 +240,8 @@ def explain_workflow(focus, shipment, result, report, exploration=None):
         low, high = case["interval"]
         name = MODEL_LABELS[exploration.model]
         paragraphs.insert(0, f"{service_name(*option_key(option))} · {case['weather']}. "
-                          f"{name} estimated {case['days']:.1f} days, with a nominal "
-                          f"{low:.1f}–{high:.1f} day interval. {DELAY_MODEL} separately estimates "
+                          f"{name} estimated {case['days']:.2f} days, with a nominal "
+                          f"{low:.2f}–{high:.2f} day interval. {DELAY_MODEL} separately estimates "
                           f"{case['delay_risk']:.1%} modeled service-deadline risk.")
         if exploration.forest_unavailable:
             paragraphs.insert(0, FOREST_FALLBACK)

@@ -56,8 +56,8 @@ def load_bundle(directory, digest):
     return skops.io.loads(models, trusted=list(TRUSTED_TYPES)), report
 
 
-def load_public_forest():
-    """Load the pinned duration-only explorer with the same restricted Skops trust list."""
+def load_public_forest_report():
+    """Verify the forest's evaluation metadata without loading its estimator."""
     manifest = (FOREST_BUNDLE / "results.json").read_bytes()
     if sha256(manifest).hexdigest() != FOREST_MANIFEST_DIGEST:
         raise ValueError("Exploratory forest manifest checksum mismatch.")
@@ -71,6 +71,12 @@ def load_public_forest():
     radius = report.get("interval_radius_days")
     if type(radius) not in (int, float) or not isfinite(radius) or radius < 0:
         raise ValueError("Invalid exploratory forest interval calibration.")
+    return report
+
+
+def load_public_forest():
+    """Load the pinned duration-only explorer with the same restricted Skops trust list."""
+    report = load_public_forest_report()
     payload = (FOREST_BUNDLE / "model.skops").read_bytes()
     if sha256(payload).hexdigest() != report.get("model_sha256"):
         raise ValueError("Exploratory forest model checksum mismatch.")
@@ -79,7 +85,7 @@ def load_public_forest():
             or not isinstance(pipeline.steps[-1][1], RandomForestRegressor)):
         raise ValueError("Expected a fitted random forest duration pipeline.")
     check_is_fitted(pipeline.steps[-1][1])
-    return (pipeline, None, radius), report
+    return (pipeline, None, report["interval_radius_days"]), report
 
 
 def predict_duration_scenario(trained, carrier, service, origin, destination, day, weight, dimensions, weather):
