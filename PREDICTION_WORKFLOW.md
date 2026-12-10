@@ -2,14 +2,17 @@
 
 Open **Delivery Dashboard → Model Lab & Methodology → Prediction Workflow**.
 From a shipment dashboard you can also open **How RouteWise Calculates This**
-and select **Explore prediction workflow**. Select Ridge to see the result for
-the service and weather scenario you last explored in Shipping decision.
-Select Random forest to review its evaluation. Ask RouteWise can explain the
-current result, the inputs, the interval, and the choice of Ridge.
+and select **Explore prediction workflow**. Ridge is the default. Choose
+**Random forest** to run a separate duration estimate for the current shipment
+and the service and weather scenario you last explored in Shipping decision.
+The forest panel shows its own interval. Shipping decisions, rankings and
+recommendations continue to use Ridge. If the forest artifact is unavailable,
+the panel explains the failure and shows the Ridge result. Ask RouteWise
+explains the model and result shown in the explorer.
 
 ## What goes into a prediction
 
-RouteWise maps the entered ZIP areas to covered states. Both models use carrier,
+RouteWise maps the entered ZIP areas to covered states. The duration and risk models use carrier,
 service, endpoint states, a state reference distance, weight in ounces and
 dimensions in inches, month and weekday of simulated acceptance, holiday
 pressure, the planned calendar time, and indicators for the selected synthetic
@@ -47,15 +50,16 @@ before scaling them. Preprocessing is fitted only on the training cohort.
 | --- | --- | ---: |
 | 2022 | Fit the duration and delay models | 3,853 |
 | 2023 | Set duration interval width and calibrate the delay scores | 3,845 |
-| 2024 | Compare Ridge and random forest by MAE using outcomes observed before 2025 | Not reported separately |
+| 2024 | Compare Ridge and random forest by MAE using outcomes observed before 2025 | 3,853 |
 | 2025 | Evaluate the chosen models on a separate chronological holdout | 3,851 |
 
 Ridge had the lower 2024 selection MAE. The 2025 results summarize performance
 after selection. The dashboard artifact stores only the chosen Ridge pipeline
 and a separate logistic regression classifier with sigmoid calibration for
-service-deadline miss risk. The existing training script evaluates random
-forest and saves its scores but discards the alternate fitted estimator. This
-view does not train, load, or switch to another estimator.
+service-deadline miss risk. The separate exploratory artifact retains the
+reproduced random forest duration pipeline and its calibration margin. The
+forest estimates delivery time by averaging 40 decision trees. Logistic
+regression supplies the risk figure shown alongside either duration model.
 
 | Duration model | 2024 selection MAE, days | 2025 holdout MAE, days | 2025 holdout RMSE, days |
 | --- | ---: | ---: | ---: |
@@ -64,21 +68,25 @@ view does not train, load, or switch to another estimator.
 | Training-median baseline | — | 1.688 | 2.054 |
 
 MAE is average absolute error. RMSE gives larger errors more weight. Both are
-measured in days, and lower is better. Scores in the app come from the pinned
-manifest. The manifest and reference data hashes are checked even when the
-estimator is unavailable. For dashboard inference, the existing loader also
-checks the model file hash and restricts Skops types. A missing or mismatched
-artifact cannot produce a new current-shipment prediction. [Reviewed synthetic results](models/us_simulation_public/results.json)
+measured in days, and lower is better. Scores in the comparison come from the
+pinned public-profile evaluation. The reproduced forest selection MAE and
+holdout MAE/RMSE match those scores exactly. For current forest inference the
+loader verifies the explorer manifest, the pinned public-profile parent and
+reference, and the estimator file hash before loading. Skops uses the existing
+`numpy.dtype` trust allowlist and the loader checks for a fitted random forest
+pipeline. [Dashboard evaluation](models/us_simulation_public/results.json) ·
+[Forest manifest](models/us_simulation_public_forest/results.json)
 
 ## How to read a shipment result
 
 - **Delivery time** is elapsed calendar days from simulated carrier acceptance
   to simulated delivery. The app clamps negative estimates to zero.
-- **Nominal 90% interval** adds and subtracts a fixed margin derived from
-  absolute errors in the 2023 calibration cohort. The lower bound is floored
-  at zero. The interval contained 89.6% of synthetic outcomes in the 2025
-  holdout and 46.0% under the shifted stress generator. It is not a probability
-  statement about an individual real shipment.
+- **Nominal 90% interval** adds and subtracts the selected estimator’s margin
+  derived from its absolute errors in the 2023 calibration cohort. The lower
+  bound is floored at zero. Ridge uses **2.041 days** and random forest uses
+  **1.983 days**. Coverage was **89.6%** for Ridge and **89.0%** for forest in
+  the 2025 synthetic holdout. Under the shifted stress generator it fell to
+  **46.0%** and **44.2%**, respectively. These are aggregate synthetic results.
 - **Service-deadline miss risk** is a calibrated probability of delivery
   exceeding the simulated service deadline, conditional on a parcel being
   delivered. The logistic calibrator is fitted to raw classifier scores in the
@@ -100,15 +108,26 @@ outcomes. Real-world accuracy and calibration remain unverified.
 
 ## Reproduction and assistant privacy
 
-Reproduce the public-profile experiment in a separate directory with
-`python -m src.us_simulation.train /tmp/routewise-public-review --public-profile`.
-The script reads the pinned public reference and writes a report and the winning
-bundle. Generated files are separate from the reviewed app artifact. See the
-source audit for the reference provenance and review process.
+Run the public-profile forest reproduction with a new or empty directory:
+
+```sh
+python -m src.us_simulation.train /tmp/routewise-forest-review --random-forest-artifact
+```
+
+Use the pinned public-profile parent and the Python dependencies listed in the
+forest manifest. The build used Python 3.12.14. The script takes the simulator
+configuration and reference identity from the parent manifest, uses the
+existing chronological intake and preprocessing, and evaluates the forest
+against the published selection and holdout scores. It also records the
+forest’s margin, stress results and score deltas. Two builds had identical
+configuration, calibration and evaluation metrics. Skops serialization
+generates archive identifiers, so the file hash can differ across reproductions.
+Verify the emitted model and manifest hashes and the Skops types before
+proposing a new digest. Keep the original dashboard bundle in place.
 [Public shipping data and reproduction](PUBLIC_SHIPPING_DATA.md)
 
 Ask RouteWise builds explanations locally from the current saved shipment,
-selected service and weather scenario, and reviewed metrics. With OpenAI
+the selected duration model, service, weather scenario, and reviewed metrics. With OpenAI
 enabled and opted in, the model can select an additional approved paragraph
 from a small allowlist. The app supplies the paragraph itself, so model output
 cannot add facts or claim effects for individual features. The explanation

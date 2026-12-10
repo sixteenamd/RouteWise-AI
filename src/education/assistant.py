@@ -131,9 +131,9 @@ def offline_intent(text, prior=None):
 
 
 def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict,
-           tracking=(), conditions=(), today=None, prediction_report=None):
+           tracking=(), conditions=(), today=None, prediction_report=None, exploration=None):
     if intent == "prediction_workflow":
-        return explain_workflow(workflow_focus(question) or "workflow", shipment, result, prediction_report)
+        return explain_workflow(workflow_focus(question) or "workflow", shipment, result, prediction_report, exploration)
     if intent in HISTORY_INTENTS:
         return historical_answer(intent, question.casefold(), records, tracking, shipment, today)
     if intent == "usps":

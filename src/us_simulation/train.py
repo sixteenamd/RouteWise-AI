@@ -4,6 +4,7 @@ import argparse
 import json
 from dataclasses import asdict, replace
 from hashlib import sha256
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +12,7 @@ import skops.io
 from sklearn.ensemble import RandomForestRegressor
 
 from src.us_prediction.ingest import validate_shipments
-from src.us_prediction.train import as_utc, chronological_cohorts, evaluate, fit_objective, targets
+from src.us_prediction.train import ALPHA, as_utc, chronological_cohorts, evaluate, fit_objective, targets
 from src.us_simulation.simulator import (
     PERIODS, WEATHER_COLUMNS, SimulationConfig, generate, predictions, scenario_features,
 )
@@ -153,12 +154,79 @@ def create_bundle(output, config):
     print(f"Skops types for review {skops.io.get_untrusted_types(data=payload)}")
 
 
+def create_forest_bundle(output):
+    """Reproduce the published challenger as a separate, duration-only artifact."""
+    from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_report
+
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("Choose an empty directory for the exploratory forest artifact.")
+
+    published = load_public_report()
+    raw, weather = generate(SimulationConfig(**published["config"]))
+    records, audit = validate_shipments(raw)
+    if audit != published["intake"]:
+        raise ValueError("Reproduced synthetic intake differs from the reviewed public-profile intake.")
+    training, calibration, selection, holdout = parcel_cohorts(records)
+    _, selected = fit((training, calibration, selection), "duration", weather, "random_forest")
+    trained, final = fit((training, calibration, holdout), "duration", weather, "random_forest")
+    pipeline, _, radius = trained
+
+    raw_stress, stress_weather = generate(SimulationConfig(**published["stress_config"]), years=(PERIODS[-1],))
+    stress, stress_audit = validate_shipments(raw_stress)
+    if stress_audit != published["stress_intake"]:
+        raise ValueError("Reproduced synthetic stress intake differs from the reviewed public-profile intake.")
+    stress = stress.loc[stress.status.eq("delivered") & stress.observed_at.le(as_utc("2026-01-01T00:00Z"))]
+    stress_metrics = metrics_on(trained, scenario_features(stress, "duration", stress_weather),
+                                targets(stress, "duration"), targets(training, "duration").median(), "duration")
+
+    selection_mae = selected["holdout"]["mae_days"]
+    historical = published["objectives"]["duration"]["other_duration_model"]
+    payload = skops.io.dumps(pipeline)
+    report = {
+        "schema_version": 1,
+        "kind": "synthetic_us_parcel_duration_exploration",
+        "duration_model": "random_forest",
+        "parent_manifest_sha256": PUBLIC_MANIFEST_DIGEST,
+        "reference_sha256": published["reference_sha256"],
+        "config": published["config"],
+        "stress_config": published["stress_config"],
+        "cohort_years": {"fit": 2022, "calibration": 2023, "selection": 2024, "holdout": 2025},
+        "rows": final["rows"] | {"selection": selected["rows"]["holdout"], "stress": len(stress)},
+        "estimator_settings": pipeline.steps[-1][1].get_params(),
+        "library_versions": {name: version(name) for name in ("scikit-learn", "numpy", "pandas", "skops")},
+        "interval_nominal_coverage": 1 - ALPHA,
+        "interval_radius_days": radius,
+        "selection_mae_days": selection_mae,
+        "holdout": final["holdout"] | {"interval_holdout_coverage": final["interval_holdout_coverage"]},
+        "stress": stress_metrics,
+        "delta_from_published_days": {
+            "selection_mae": selection_mae - published["selection_mae_days"]["random_forest"],
+            "holdout_mae": final["holdout"]["mae_days"] - historical["mae_days"],
+            "holdout_rmse": final["holdout"]["rmse_days"] - historical["rmse_days"],
+        },
+        "model_sha256": sha256(payload).hexdigest(),
+    }
+    output.mkdir(parents=True, exist_ok=True)
+    manifest = (json.dumps(report, indent=2, allow_nan=False) + "\n").encode()
+    (output / "model.skops").write_bytes(payload)
+    (output / "results.json").write_bytes(manifest)
+    print(f"Exploratory forest manifest SHA-256 {sha256(manifest).hexdigest()}")
+    print(f"Skops types for review {skops.io.get_untrusted_types(data=payload)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--config", type=Path, help="Optional local JSON overrides for SimulationConfig.")
     parser.add_argument("--public-profile", action="store_true", help="Use the pinned public reference inputs.")
+    parser.add_argument("--random-forest-artifact", action="store_true",
+                        help="Reproduce the reviewed public-profile challenger in a separate directory.")
     args = parser.parse_args()
+    if args.random_forest_artifact:
+        if args.config or args.public_profile:
+            parser.error("--random-forest-artifact already uses the pinned public-profile settings.")
+        create_forest_bundle(args.output)
+        return
     settings = json.loads(args.config.read_text()) if args.config else {}
     if args.public_profile:
         settings["public_profile"] = True
