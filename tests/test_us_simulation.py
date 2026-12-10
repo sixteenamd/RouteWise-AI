@@ -101,6 +101,7 @@ def test_streamlit_lab_submits_and_does_not_enable_operational_predictions():
     assert not app.exception
     assert "Choose a supported simulated service date" in app.error[0].value
     assert not app.metric
-    app.radio(key="research_area").set_value("U.S. Delivery Prediction").run()
-    assert app.info[0].value == "U.S. prediction model not yet available."
+    app.radio(key="research_area").set_value("Prediction Workflow").run()
+    assert not app.exception and not app.error
+    assert any(item.value == "Prediction Workflow" for item in app.subheader)
     assert not app.metric

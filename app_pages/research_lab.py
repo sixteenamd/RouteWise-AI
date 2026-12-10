@@ -8,33 +8,13 @@ from app_pages.us_simulation_lab import render as render_simulation
 
 
 def render():
-    areas = ("U.S. Delivery Prediction", "U.S. Last-Mile Routing",
-             "U.S. Delivery Simulation Lab", "Historical Industry Research", "Prediction Workflow")
+    areas = {
+        "Prediction Workflow": render_workflow,
+        "U.S. Last-Mile Routing": render_routing,
+        "U.S. Delivery Simulation Lab": render_simulation,
+        "Historical Industry Research": industry_research,
+    }
+    if "research_area" in st.session_state and st.session_state["research_area"] not in areas:
+        del st.session_state["research_area"]
     area = st.radio("Research area", areas, horizontal=True, key="research_area")
-    if area == "Prediction Workflow":
-        render_workflow()
-        return
-    if area == areas[1]:
-        render_routing()
-        return
-    if area == areas[2]:
-        render_simulation()
-        return
-    if area == areas[3]:
-        industry_research()
-        return
-    st.title("U.S. Delivery Prediction")
-    st.info("U.S. prediction model not yet available.")
-    st.write(
-        "Training a real parcel delivery model requires permissioned U.S. shipment records with "
-        "carrier, service, origin and destination, carrier acceptance time, and actual delivery time. "
-        "Estimating delay risk also requires the original shipment deadline and when it was recorded."
-    )
-    st.write(
-        "Archived NOAA forecasts and weather observations available at acceptance could help "
-        "explain disruptions. Any benefit needs to be measured on later shipments."
-    )
-    st.caption(
-        "U.S. Last-Mile Routing studies historical multi-stop sequences. The U.S. Delivery Simulation "
-        "Lab explores synthetic parcels. Neither section estimates real parcel delivery dates."
-    )
+    areas[area]()
