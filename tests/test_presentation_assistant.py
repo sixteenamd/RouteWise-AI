@@ -120,3 +120,19 @@ def test_ui_connection_requires_action_and_mocked_failure_keeps_local_guidance(m
     assert "No recorded payments" in app.session_state["guidance_messages"][-1][1]
     app.run()
     assert len(calls) == 2
+
+
+def test_recommendation_explanation_sends_only_supplied_facts_and_rejects_bad_output(tmp_path):
+    settings = ai.Settings(True, "mock-secret", ai.MODEL, 3, str(tmp_path / "usage.db"))
+    calls = []
+    def fake(key, payload):
+        calls.append(payload)
+        return {"status": "completed", "output": [{"content": [{
+            "type": "output_text", "text": json.dumps({"explanation": "The selected service balances modeled speed and risk."})
+        }]}]}
+    facts = {"recommended_service": "FedEx 2Day", "reason": "Price was excluded.", "modeled_days": 2.0}
+    assert "balances" in ai.explain_recommendation(settings, "session", "first", facts, transport=fake)
+    assert json.loads(calls[0]["input"]) == facts
+    assert calls[0]["store"] is False and calls[0]["max_output_tokens"] == 300
+    with pytest.raises(ai.Unavailable):
+        ai.explain_recommendation(settings, "session", "second", facts, transport=lambda *_: {"output": []})
