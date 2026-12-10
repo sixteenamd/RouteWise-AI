@@ -211,7 +211,7 @@ def test_ml_page_defaults_to_unavailable_predictions_and_shows_us_research():
     assert app.radio(key="research_area").value == "U.S. Delivery Prediction"
     assert app.radio(key="research_area").options == [
         "U.S. Delivery Prediction", "U.S. Last-Mile Routing", "U.S. Delivery Simulation Lab",
-        "Historical Industry Research",
+        "Historical Industry Research", "Prediction Workflow",
     ]
     assert app.info[0].value == "U.S. prediction model not yet available."
     assert not app.metric
