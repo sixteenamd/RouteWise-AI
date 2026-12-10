@@ -18,6 +18,7 @@ from src.education.geography import FIPS, resolve_state, states_for
 from src.education.prediction import (
     DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
 )
+from src.education.prediction_workflow import WORKFLOW_TAB
 from src.education.precision_pricing import precise_estimate
 from src.education.pricing import PRICE_NOTICE, option_estimate, price_label
 from src.education.tracking import add_tracking
@@ -170,7 +171,7 @@ def show_result(result):
     render_save(result, selected, weather, quotes_by_service)
     def open_workflow():
         st.session_state["delivery_section"] = "Model Lab & Methodology"
-        st.session_state["research_area"] = "Prediction Workflow"
+        st.session_state["research_area"] = WORKFLOW_TAB
 
     with st.expander("How RouteWise Calculates This"):
         st.button("Explore prediction workflow", on_click=open_workflow)

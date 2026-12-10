@@ -75,10 +75,12 @@ def weather_scenario(text):
 
 def offline_intent(text, prior=None):
     question = text.casefold()
+    focus = workflow_focus(question)
+    if focus == "metrics":
+        return "prediction_workflow"
     history_topic = history_intent(question)
     if history_topic:
         return history_topic
-    focus = workflow_focus(question)
     if not focus and POSTAL_CARRIER.search(question) and SERVICE_PROBLEM.search(question) and not re.search(
         r"\b(?:modeled|simulated|synthetic|scenario)\b", question
     ):
@@ -131,9 +133,10 @@ def offline_intent(text, prior=None):
 
 
 def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_note, predict,
-           tracking=(), conditions=(), today=None, prediction_report=None):
+           tracking=(), conditions=(), today=None, prediction_report=None, exploration=None, comparison=None):
     if intent == "prediction_workflow":
-        return explain_workflow(workflow_focus(question) or "workflow", shipment, result, prediction_report)
+        return explain_workflow(workflow_focus(question) or "workflow", shipment, result,
+                                prediction_report, exploration, comparison)
     if intent in HISTORY_INTENTS:
         return historical_answer(intent, question.casefold(), records, tracking, shipment, today)
     if intent == "usps":

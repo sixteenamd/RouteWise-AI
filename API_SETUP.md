@@ -34,7 +34,7 @@ For cloud-local development set the same names as server environment variables, 
 
 Ask RouteWise sends a narrow shipping vocabulary from the question, an optional prior tool name, and shipping keywords associated with the current analysis. For current-shipment recommendations, an additional request sends the package weight and dimensions, shipping and requested delivery dates, preference, recommended service, modeled results, and the locally computed recommendation reason. It does not send ZIP codes, full questions, account details, tracking identifiers, street addresses, or shipment records. Requests use `store: false` to disable response storage for later retrieval. Provider retention and data controls still apply.
 
-Prediction workflow questions may send the question category, model names, and the selected service, synthetic weather scenario, duration, interval, and modeled service-deadline risk. This request omits locations, package measurements, dates, and the user’s raw question. OpenAI can select a supplemental paragraph from an allowlist. RouteWise renders the text locally and keeps the original explanation if the request fails.
+Prediction workflow questions may send the question category, selected duration model, service, synthetic weather scenario, duration, and that model’s interval. The request may also include the separate logistic regression model name and service-deadline risk. Locations, package measurements, dates, and the user’s raw question stay local. OpenAI can select a supplemental paragraph from an allowlist. RouteWise renders the text locally and keeps the original explanation if the request fails.
 
 ## Budget and failure behavior
 
