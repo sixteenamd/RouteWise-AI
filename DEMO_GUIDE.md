@@ -4,7 +4,7 @@
 
 ## Before the session
 
-- Open the reviewed build and check the four sidebar pages. The original logo and light theme identify the application. Compare prices from their labeled public evidence and review the estimate disclosure.
+- Open the reviewed build and check all five sidebar pages. The original logo and light theme identify the application. Compare prices from their labeled public evidence and review the estimate disclosure.
 - On **My Shipments → Demo Mode**, choose **Load Demo History**. A fresh profile has 248 records, including 240 completed June–November shipments, six December shipments in transit, and two planned December shipments. There are 246 fictional recorded payments totaling $12,869.87. Opening the demo puts ordinary shipment state aside.
 - Keep Ask RouteWise offline for the rehearsed fallback. To use OpenAI, complete [API_SETUP.md](API_SETUP.md) before the presentation and explicitly run the minimal connection test yourself. A configured key does not establish a working connection.
 
@@ -27,3 +27,11 @@
 ## Recovery
 
 If an external service fails, keep the demo loaded and use the offline assistant and scenario analysis. For a clean restart, choose **Reset Demo History**, then repeat the shipment entry. **Exit Demo Mode** restores your ordinary session context. Saved screenshots represent the rehearsal, not current alerts or carrier measurements. The fictional history cannot enter the ordinary observed-shipment export.
+
+## Machine Learning Lab
+
+Open the fifth page directly. In **Stress the forecast**, compare coverage
+and average precision, then inspect calibration. Ask why a higher ranking
+score might coexist with underestimated staffing needs. In **Run a complete
+project**, choose a benchmark before fitting. Finalize only after reviewing
+validation results. [Instructor guide](MACHINE_LEARNING_LAB.md)

@@ -13,6 +13,7 @@ navigation = st.navigation(
         st.Page("app_pages/ml_predictions.py", title="Delivery Dashboard"),
         st.Page("app_pages/business_analytics.py", title="My Shipments"),
         st.Page("app_pages/recommendations.py", title="Ask RouteWise"),
+        st.Page("app_pages/machine_learning_lab.py", title="Machine Learning Lab"),
     ]
 )
 if "summit_history" in st.session_state:

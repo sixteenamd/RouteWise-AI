@@ -1,0 +1,111 @@
+{
+  "reference_exports": {
+    "usps_tariff_cells": {
+      "rows": 1152,
+      "sha256": "deeaabe0e6a9a453130a93e7a93dcc0cea84f892995a1a6c1e96a70c8dc01a24"
+    },
+    "usps_size_fees": {
+      "rows": 6,
+      "sha256": "d123be87c6b9d7f7971265bfb45c8a9bd8bf87d2c5f09b234ffbdac5f144c483"
+    },
+    "carrier_derived_bounds": {
+      "rows": 126,
+      "sha256": "bd79390d2776297cb3d5bb0abbf7f62a93bb0ec23177d08697a941a2e72c8196"
+    },
+    "census_zcta_points": {
+      "rows": 33144,
+      "sha256": "d15b681a5ce2b4671148bcaf1d671a109d0cf384485aa763d4dffa4ac5f60a0c"
+    },
+    "noaa_onset_priors": {
+      "rows": 1760,
+      "sha256": "df7ff72b8ba0b920625696ba4d5313310dd0c030cbba5ebbc5860f20e17590d5"
+    },
+    "service_windows": {
+      "rows": 4,
+      "sha256": "4ec4337f58a107fbc4a0c1333c772d43c23bfaae6a2bc5cd29267508f4f1ff52"
+    },
+    "observed_holidays": {
+      "rows": 43,
+      "sha256": "05fb5905424b27f10e1b25e9aec4d634f63055af0d2526b047bcd26de82ea3cd"
+    }
+  },
+  "generated": {
+    "rows": 120000,
+    "sha256": "f6765f56a63002be900b3705ba0b0ff657b00ecc9717d77f5c4e2e274e2ac6f7",
+    "split": {
+      "train": 60000,
+      "calibration": 30000,
+      "holdout": 30000
+    },
+    "outcomes": {
+      "delivered": 115245,
+      "censored": 3643,
+      "undelivered": 1112
+    },
+    "prices_by_carrier": {
+      "FEDEX": 39972,
+      "UPS": 39902,
+      "USPS": 40114
+    },
+    "unsupported_price_rows": 12,
+    "zone_evidence_counts": {
+      "unknown": 79874,
+      "plausible": 21019,
+      "estimated": 19095
+    },
+    "price_profile_sha256": "e8eaaed131760bdd729c5eaa660b8f877767bcf1a182d85670156955c97a26bc"
+  },
+  "scenario_config": {
+    "seed": 182071,
+    "rows_per_period": 30000,
+    "weather_scale": 1.0,
+    "disruption_probability": 0.09,
+    "fixed_slowdown_days": 0.0,
+    "unresolved_probability": 0.04,
+    "public_profile": true
+  },
+  "stress_config": {
+    "seed": 182073,
+    "rows_per_period": 30000,
+    "weather_scale": 1.7,
+    "disruption_probability": 0.22,
+    "fixed_slowdown_days": 0.5,
+    "unresolved_probability": 0.04,
+    "public_profile": true
+  },
+  "zip_seed": 182072,
+  "price_snapshot_date": "2026-12-07",
+  "prior_training_config": {
+    "seed": 4219,
+    "rows_per_period": 4000,
+    "weather_scale": 1.0,
+    "disruption_probability": 0.09,
+    "fixed_slowdown_days": 0.0,
+    "unresolved_probability": 0.04,
+    "public_profile": true
+  },
+  "baseline_late_rate": 0.26419645956265186,
+  "independent_synthetic_holdout": {
+    "delivered_rows": 28837,
+    "late_rate": 0.26850920692166313,
+    "mae_days": 0.9315100861091989,
+    "baseline_mae_days": 1.0539136641583151,
+    "rmse_days": 1.2827828880002943,
+    "interval_coverage": 0.8897596837396401,
+    "brier": 0.1480159052404461,
+    "baseline_brier": 0.19643061250974533,
+    "average_precision": 0.6394820575756565
+  },
+  "independent_synthetic_stress": {
+    "delivered_rows": 28801,
+    "late_rate": 0.5610569077462588,
+    "mae_days": 1.4745144175762963,
+    "baseline_mae_days": 1.5565836834369176,
+    "rmse_days": 2.0190056586461327,
+    "interval_coverage": 0.7419534043956807,
+    "brier": 0.2789659735833309,
+    "baseline_brier": 0.33439817971223684,
+    "average_precision": 0.8604247055779506
+  },
+  "pricing_version": 2
+}

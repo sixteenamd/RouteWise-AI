@@ -23,6 +23,19 @@ On Windows PowerShell, use `.\.venv\Scripts\Activate.ps1` to activate the
 environment. Open the local URL printed by Streamlit. The planner, dashboard,
 and offline assistant work without API keys.
 
+## Learn without entering a shipment
+
+Choose **Machine Learning Lab**, the fifth sidebar page. Select **Start learning**
+for a guided course or jump to any of 16 chapters. Open **Technical Deep Dive**
+for formulas and implementation details. The **Research dashboard** collects
+the project’s versioned synthetic results and pricing audit.
+
+Try changing a late-alert threshold in chapter 8, then compare ordinary and
+severe conditions in chapter 13. In chapter 16, build a practice model and
+download your final report. Exercises use generated data and run locally in the
+Streamlit process. You can use the lab without an API key or shipment history.
+[Course guide and reproduction instructions](MACHINE_LEARNING_LAB.md)
+
 ## Plan and compare a shipment
 
 1. Open **Shipment Planner**. Enter the origin and destination ZIP codes, package
