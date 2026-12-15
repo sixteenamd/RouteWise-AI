@@ -1,11 +1,17 @@
 # Machine Learning Lab
 
-Open the fifth sidebar page in RouteWise AI. No shipment, demo account,
-external API or credentials are required. Choose **Start learning** or use
-**Curriculum** to jump directly to a lesson or the research dashboard.
-Correct answers advance the session progress bar. The expandable technical
-notes and linked source files support independent review. Repository links
-require repository access. All teaching activities run offline.
+Open **Machine Learning Lab** in the sidebar. Use **Explore the Curriculum**
+to browse all 16 chapters, or select any chapter or study in **Lab section**.
+Choose **Previous chapter** or **Next chapter** to move between adjacent topics.
+Each chapter presents a key takeaway after the activity and links to related
+research. Open **Technical Deep Dive** for methods, formulas and source links.
+
+You can use the examples, research and practice projects offline without
+a shipment, demo account or API key. Repository links require repository
+access. **Compare prediction models** uses an analyzed shipment for a
+read-only comparison. Without one, you can still inspect evaluation results
+or select **Open Shipment Planner**. See the [migration inventory](#migration-inventory)
+for the location of each tool.
 
 ## Teaching path
 
@@ -24,7 +30,7 @@ For a short classroom demonstration, predict how raising the threshold in
 chapter 8 will affect missed alerts before moving it. Then open chapter 13.
 Compare average precision with the late share and inspect the severe reliability
 plot. Ask which evidence a manager would need before using the probabilities
-for staffing. Supplementary methods illustrate general practice. The course
+for staffing. Supplementary methods illustrate general practice. The lab
 uses the BSAN 750 project as a case study, with no assumption about syllabus
 coverage.
 
@@ -58,7 +64,7 @@ coverage.
 - The [pricing audit](scripts/audit_precision.py) recalculates local reference
   checks on demand. The dated prices and later snapshots are excluded from
   prediction features. [Pricing evidence](PRECISION_PRICING.md)
-- [Summit Goods](DEMO_GUIDE.md) is fictional. No user records enter the lab.
+- [Summit Goods](DEMO_GUIDE.md) is fictional. No saved history enters practice training.
   Permissioned, timestamped labels including unresolved shipments, independent
   tests on later lanes and ongoing monitoring are necessary for operational
   claims. [Observed-data requirements](US_PREDICTION.md) · [Dataset review](US_KAGGLE_DATASETS.md)
@@ -120,4 +126,23 @@ address probability quality. Undefined ratios stay blank. The
 coverage, width and business measures. Classroom classifiers use raw scores.
 Practice estimates have no independently calibrated deployment intervals.
 Record the benchmark, score differences and decision costs before drawing
-a conclusion. All shipment outcomes used in the lab are simulated.
+a conclusion. The duration and risk models use simulated outcomes.
+Historical route sequences and published postal aggregates are separate studies.
+
+## Migration inventory
+
+The Delivery Dashboard contains **Shipping decision** and **Carrier quotes**.
+For a current shipment, expand **How RouteWise Calculates This** and choose
+**Explore the Machine Learning Lab**. Select **Return to Delivery Dashboard**
+to resume the decision. Use the lab menu to open the same tools independently.
+
+| Former dashboard content | Machine Learning Lab destination |
+| --- | --- |
+| Prediction Workflow comparison | **Compare prediction models** shows each verified duration, interval, arrival window, the difference in days and separate service risk. The dashboard uses Ridge. The exploratory forest and classroom fits cannot change a decision. |
+| Workflow evaluation and glossary | **Research dashboard → Model selection** shares the duration scorecards with the comparison. **9. Choose a metric** contains definitions, formulas and calculators. |
+| Eight workflow lessons | Problem definition → 1, data → 2, preparation → 3 and 5, model choice → 7 and 8, tuning → 11, evaluation → 6, 9 and 13, interpretation → 10 and 14, monitoring → 15. **Technical methodology and sources** groups project assumptions and reproduction links. |
+| Dashboard scenario detail and proxy dates | **Compare prediction models → Scenario details and service calendars**. The dashboard retains the weather chart, uncertainty and deadline disclosures. |
+| Dashboard evaluation details | **Research dashboard** includes the active holdout, baselines, calibration, recorded thresholds, importance, stress results, separate expanded evaluation, experimental refit and tariff audit. |
+| U.S. Last-Mile Routing | **U.S. Last-Mile Routing Research** compares five precomputed Amazon examples, three sequences and both agreement metrics. |
+| U.S. Delivery Simulation Lab | **U.S. Delivery Simulation Lab** uses the earlier synthetic bundle and its own normal and stress evaluations. |
+| Historical Industry Research | **Historical Industry Research** provides the selected USPS product’s FY2019–2020 results and targets. |

@@ -30,7 +30,14 @@ If an external service fails, keep the demo loaded and use the offline assistant
 
 ## Machine Learning Lab
 
-Open the fifth page directly. In **Stress the forecast**, compare coverage
+From **Delivery Dashboard → Shipping decision**, choose a service and weather
+scenario. Expand **How RouteWise Calculates This** and select **Explore the
+Machine Learning Lab**. Compare the two arrival windows and switch to Random
+forest. Select **Return to Delivery Dashboard** to show that the decision
+still uses Ridge and the original service and scenario remain selected.
+
+For a standalone demonstration, open **Machine Learning Lab** directly and
+choose **Explore the Curriculum**. In **13. Stress the forecast**, compare coverage
 and average precision, then inspect calibration. Ask why a higher ranking
 score might coexist with underestimated staffing needs. In **Run a complete
 project**, choose a benchmark before fitting. Finalize only after reviewing

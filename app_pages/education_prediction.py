@@ -13,7 +13,7 @@ from app_pages.premium_comparison import (
     compare, decision_hero, render_carriers, render_comparison_outlook, render_deadline, render_preference,
     service_text, services_table,
 )
-from src.education.deadline import METHOD, arrival_window, deadline_note
+from src.education.deadline import arrival_window, deadline_note
 from src.education.geography import FIPS, resolve_state, states_for
 from src.education.prediction import (
     DASHBOARD_WEATHER, SOURCE, SYNTHETIC_NOTICE, evaluate_shipment, option_key, service_name,
@@ -24,7 +24,7 @@ from src.education.pricing import PRICE_NOTICE, option_estimate, price_label
 from src.education.tracking import add_tracking
 from src.state import get_saved_quotes, get_saved_shipment, shipment_summary
 from src.us_simulation.lab import PUBLIC_MANIFEST_DIGEST, load_public_simulation
-from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS, distance_miles
+from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS
 
 def resolve_locations(shipment):
     confirmations = st.session_state.setdefault("education_zip_confirmations", {})
@@ -99,14 +99,9 @@ def render():
         show_result(saved)
 
 
-def render_weather_scenarios(service):
-    st.subheader("Explore modeled weather")
-    st.caption(f"{service_text(service)} · Compare each scenario with clear conditions.")
-    metric, scenario = st.columns([1, 1])
-    measure = metric.radio("Chart measure", ("Delivery Time", "Delay Risk"), horizontal=True, key="rw_weather_measure")
-    selected_weather = scenario.selectbox("Weather scenario", DASHBOARD_WEATHER, key="rw_weather_scenario")
+def scenario_table(service):
     baseline = service["normal"]
-    rows = pd.DataFrame([
+    return pd.DataFrame([
         {
             "Scenario": name, "Days": case["days"], "Risk (%)": case["delay_risk"] * 100,
             "Extra days": case["days"] - baseline["days"],
@@ -114,6 +109,18 @@ def render_weather_scenarios(service):
         }
         for name, case in service["scenarios"].items()
     ])
+
+
+def render_weather_scenarios(service, weather):
+    st.subheader("Explore modeled weather")
+    st.caption(f"{service_text(service)} · Compare each scenario with clear conditions.")
+    metric, scenario = st.columns([1, 1])
+    measure = metric.radio("Chart measure", ("Delivery Time", "Delay Risk"), horizontal=True, key="rw_weather_measure")
+    # Streamlit discards widget values when the user visits another page.
+    if "rw_weather_scenario" not in st.session_state and weather in DASHBOARD_WEATHER:
+        st.session_state["rw_weather_scenario"] = weather
+    selected_weather = scenario.selectbox("Weather scenario", DASHBOARD_WEATHER, key="rw_weather_scenario")
+    rows = scenario_table(service)
     duration = measure == "Delivery Time"
     field = "Days" if duration else "Risk (%)"
     x = alt.X(f"{field}:Q", title="Modeled delivery days" if duration else "Synthetic deadline-miss risk (%)",
@@ -132,12 +139,13 @@ def render_weather_scenarios(service):
                  alt.Tooltip("Extra days:Q", format="+.2f"), alt.Tooltip("Risk change (pp):Q", format="+.1f")],
     ).properties(height=188, description="Synthetic modeled delivery results by weather scenario.")
     st.altair_chart(chart)
+    baseline = service["normal"]
     case = service["scenarios"][selected_weather]
     with st.container(border=True):
         st.write(f"**{selected_weather}** · {case['days']:.1f} modeled days · {case['delay_risk']:.1%} synthetic deadline-miss risk")
         st.caption(f"Change from clear · {case['days'] - baseline['days']:+.1f} days · "
                    f"{100 * (case['delay_risk'] - baseline['delay_risk']):+.1f} percentage points")
-    return selected_weather, rows
+    return selected_weather
 
 
 def show_result(result):
@@ -166,39 +174,26 @@ def show_result(result):
         st.dataframe(services_table(options, ranked, quotes_by_service, shipment), hide_index=True)
     render_conditions(shipment, result["origin"], result["destination"])
     render_advisories(result["origin"], result["destination"])
-    weather, scenario_rows = render_weather_scenarios(selected)
+    weather = render_weather_scenarios(selected, result["weather"])
     result["weather"] = weather
     render_save(result, selected, weather, quotes_by_service)
-    def open_workflow():
-        st.session_state["delivery_section"] = "Model Lab & Methodology"
-        st.session_state["research_area"] = WORKFLOW_TAB
-
     with st.expander("How RouteWise Calculates This"):
-        st.button("Explore prediction workflow", on_click=open_workflow)
         st.write(SYNTHETIC_NOTICE)
+        st.write("Ridge regression estimates delivery time from synthetic shipment outcomes. "
+                 "The nominal 90% interval shows modeled uncertainty. Severe disruption can reduce coverage. "
+                 "These estimates carry no carrier guarantee.")
+        st.write("A separate calibrated logistic regression estimates the risk of missing the simulated service "
+                 "deadline among delivered parcels. Your Deliver by date is assessed against the arrival window.")
+        low, high = selected["scenarios"][weather]["interval"]
+        st.caption(f"{service_text(selected)} · {weather} · {low:.1f}–{high:.1f} nominal interval (days) · "
+                   f"Modeled deadline {selected['deadline']}.")
+        st.caption("The selected weather scenario is simulated. Live weather and estimated carrier routes "
+                   "are separate displays and do not enter the models.")
         if shipment.get("deliver_by"):
-            st.write(METHOD)
-            st.write("Weather forecasts may end before the requested date. The deadline remains valid.")
-        st.write(
-            f"The model uses a {distance_miles(result['origin'], result['destination']):,.0f}-mile state reference "
-            "distance, packed weight and dimensions, simulated calendars, service categories, and weather assumptions. "
-            "Each risk is conditional on simulated delivery and that service’s own modeled deadline."
-        )
-        probability = selected["scenarios"][weather]
-        low, high = probability["interval"]
-        st.write(f"{service_text(selected)} · {weather} · {low:.1f}–{high:.1f} nominal interval (days) · "
-                 f"Modeled deadline {selected['deadline']}.")
-        st.markdown("[Public-data sources, assumptions and synthetic evaluation]"
-                    "(https://github.com/sixteenamd/RouteWise-AI/blob/main/PUBLIC_SHIPPING_DATA.md)")
-        duration, delay = result["evaluation"]["duration"], result["evaluation"]["delay"]
-        for label, segment in (("2025 synthetic holdout", "holdout"), ("Synthetic stress test", "stress")):
-            st.write(f"{label} · {duration[segment]['mae_days']:.2f} days MAE · "
-                     f"{duration[segment]['interval_holdout_coverage']:.1%} interval coverage · "
-                     f"{delay[segment]['brier']:.3f} Brier score.")
-        st.caption("Disruption makes the nominal interval less reliable.")
-        st.dataframe(scenario_rows.round(2), hide_index=True)
-        st.table([{"Service": service_text(item), "Historical simulation proxy": item["proxy_date"]}
-                  for item in options])
+            st.caption("Weather forecasts may end before the requested date. The deadline remains valid.")
+        if st.button("Explore the Machine Learning Lab"):
+            st.session_state["lab_destination"] = WORKFLOW_TAB
+            st.switch_page("app_pages/machine_learning_lab.py")
 
 
 def render_save(result, chosen, weather, quotes_by_service):

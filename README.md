@@ -23,20 +23,28 @@ On Windows PowerShell, use `.\.venv\Scripts\Activate.ps1` to activate the
 environment. Open the local URL printed by Streamlit. The planner, dashboard,
 and offline assistant work without API keys.
 
-## Learn without entering a shipment
+## Explore the Machine Learning Lab
 
-Choose **Machine Learning Lab**, the fifth sidebar page. Select **Start learning**
-for a guided course or jump to any of 16 chapters. Open **Technical Deep Dive**
-for formulas and implementation details. The **Research dashboard** collects
-the project’s versioned synthetic results and pricing audit.
+Open **Machine Learning Lab** from the sidebar. Choose **Explore the Curriculum**
+to browse 16 independent chapters, or jump straight to any topic in **Lab section**.
+Each chapter includes Guided Learning, a Technical Deep Dive, an experiment,
+a key takeaway and links to related research. You can start anywhere.
+
+Use **Research dashboard** to inspect model evaluations and the pricing audit.
+Separate studies cover historical last-mile routes, an earlier delivery simulator
+and USPS mail-product performance. **Technical methodology and sources** explains
+the project’s assumptions, training procedure and evaluation.
 
 Try changing a late-alert threshold in chapter 8, then compare ordinary and
 severe conditions in chapter 13. In chapter 16, build a practice model and
 download your final report. Exercises use generated data and run locally in the
 Streamlit process. You can use the lab without an API key or shipment history.
-[Course guide and reproduction instructions](MACHINE_LEARNING_LAB.md)
+[Lab guide, migration inventory and reproduction instructions](MACHINE_LEARNING_LAB.md)
 
 ## Plan and compare a shipment
+
+The **Delivery Dashboard** has two sections. **Shipping decision** compares
+services, and **Carrier quotes** lets you add prices and terms you obtained.
 
 1. Open **Shipment Planner**. Enter the origin and destination ZIP codes, package
    weight in pounds, dimensions in inches, and shipping date. Choose
@@ -60,6 +68,12 @@ Streamlit process. You can use the lab without an API key or shipment history.
 5. Open **Ask RouteWise** for an explanation of the current comparison or a
    question about your saved history. The offline assistant is available by
    default. [Optional OpenAI setup](API_SETUP.md)
+
+To inspect a prediction, choose a service and weather scenario in **Shipping
+decision**. Expand **How RouteWise Calculates This** and choose **Explore the
+Machine Learning Lab**. Compare Ridge and Random forest for that same
+shipment, then select **Return to Delivery Dashboard**. Exploring the forest
+does not change Ridge-based recommendations, quotes or saved decisions.
 
 For a demo, use the planner’s prefilled Beverly Hills (90210) to Denver (80202)
 parcel. To explore fictional shipment history, go to **My Shipments → Demo Mode

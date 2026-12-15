@@ -64,9 +64,8 @@ def test_synthetic_bundle_is_pinned_and_separate_from_operational_loader(tmp_pat
 
 def test_streamlit_lab_labels_historical_date_and_shows_distribution_shift():
     path = Path(__file__).resolve().parents[1] / "app.py"
-    app = AppTest.from_file(path).run().switch_page("app_pages/ml_predictions.py").run()
-    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
-    app.radio(key="research_area").set_value("U.S. Delivery Simulation Lab").run()
+    app = AppTest.from_file(path).run().switch_page("app_pages/machine_learning_lab.py").run()
+    app.selectbox(key="lab_menu").set_value("U.S. Delivery Simulation Lab").run()
     assert not app.exception and not app.error
     assert app.date_input[0].label == "Historical simulation date (2025, UTC)"
     assert app.date_input[0].value == date(2025, 11, 24)
@@ -88,10 +87,10 @@ def test_streamlit_lab_labels_historical_date_and_shows_distribution_shift():
 
 def test_streamlit_lab_submits_and_does_not_enable_operational_predictions():
     path = Path(__file__).resolve().parents[1] / "app.py"
-    app = AppTest.from_file(path).run().switch_page("app_pages/ml_predictions.py").run()
-    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
-    app.radio(key="research_area").set_value("U.S. Delivery Simulation Lab").run()
+    app = AppTest.from_file(path).run().switch_page("app_pages/machine_learning_lab.py").run()
+    app.selectbox(key="lab_menu").set_value("U.S. Delivery Simulation Lab").run()
     assert not app.exception
+    assert any("Earlier simulation study" in item.value for item in app.markdown)
     assert "Synthetic-data simulation" in app.warning[0].value
     app.button[0].click().run()
     assert not app.exception and not app.error
@@ -101,7 +100,7 @@ def test_streamlit_lab_submits_and_does_not_enable_operational_predictions():
     assert not app.exception
     assert "Choose a supported simulated service date" in app.error[0].value
     assert not app.metric
-    app.radio(key="research_area").set_value("Modeling & Prediction Workflow").run()
+    app.selectbox(key="lab_menu").set_value("Compare prediction models").run()
     assert not app.exception and not app.error
-    assert any(item.value == "Modeling & Prediction Workflow" for item in app.subheader)
+    assert any(item.value == "Compare prediction models" for item in app.subheader)
     assert not app.metric

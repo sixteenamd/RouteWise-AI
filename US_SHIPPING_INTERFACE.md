@@ -1,14 +1,20 @@
 # U.S. Shipping Planner and research views
 
-The domestic shipment form and carrier summary remain the primary workflow. The ML Predictions page holds U.S. routing research, prediction availability, and the simulation lab. The U.S. view consumes the versioned `models/us_routing/research.json` bundle delivered in the separate model PR. It shows a clear unavailable state when that bundle is absent. No raw Amazon files, model training or network requests are needed at runtime. For the complete experience, review and merge the ML and UI PRs separately. The settings and privacy of the deployed app are outside this change.
+Use **Shipment Planner** and **Delivery Dashboard** to compare services.
+Open **Machine Learning Lab** for the U.S. Last-Mile Routing Research,
+U.S. Delivery Simulation Lab and Historical Industry Research views.
+The routing view uses the versioned `models/us_routing/research.json`
+bundle and explains when that file is unavailable. It needs no raw Amazon
+files, training or network requests at runtime.
 
-Business Analytics uses a 24-row public aggregate extract of the PRC dashboard for product IDs 2, 3 and 42, with original fiscal year, quarter, reported on-time percentage and target. Values marked missing or no target are blank. The published JavaScript source was retrieved December 1, 2026, with SHA-256 `12048ecbf002864258362206a7b05f144b39bf9256205e437801c80e8f1a1ef4`. Parent and child products are not combined. These figures are historical product aggregates without shipment-level inference. [PRC dashboard](https://www.prc.gov/dash-deploy/) · [Published source bundle](https://www.prc.gov/dash-deploy/static/js/main.b0966e50.chunk.js)
+**Historical Industry Research** uses a 24-row public aggregate extract of the PRC dashboard for product IDs 2, 3 and 42, with original fiscal year, quarter, reported on-time percentage and target. Values marked missing or no target are blank. The published JavaScript source was retrieved December 1, 2026, with SHA-256 `12048ecbf002864258362206a7b05f144b39bf9256205e437801c80e8f1a1ef4`. Parent and child products are not combined. These figures are historical product aggregates without shipment-level inference. [PRC dashboard](https://www.prc.gov/dash-deploy/) · [Published source bundle](https://www.prc.gov/dash-deploy/static/js/main.b0966e50.chunk.js)
 
-AI Recommendations uses a local bounded conversation and a small approved guidance function. It retains the current topic for follow-up questions and clears context when the shipment or historical prediction changes. This PR does not enable OpenAI or rely on PR #11. Future online integration should reuse the offline fallback and replace only the intent selection behind the approved fact interface. UI tests exercise the offline behavior and a mocked follow-up. No credentials or live API calls are used.
+**Ask RouteWise** supports offline explanations. See [API setup](API_SETUP.md)
+for optional online configuration and privacy controls.
 
 ## Integrated review and deployment
 
-PR #13 supplies the reviewed route bundle. The Streamlit view displays precomputed examples and aggregate scores, with the weaker whole-sequence Kendall tau result called out directly. The planner is the landing page, and U.S. Delivery Prediction is the default research view under ML Predictions. The rollout does not need Amazon source downloads, carrier credentials, or OpenAI secrets.
+PR #13 supplies the reviewed route bundle. The Streamlit view displays precomputed examples and aggregate scores, with the weaker whole-sequence Kendall tau result called out directly. Shipment Planner is the landing page. Use the Lab section menu to open any research view. The rollout does not need Amazon source downloads, carrier credentials, or OpenAI secrets.
 
 For the private Streamlit Community Cloud app, retain `app.py` on `main` with Python 3.12. A clean Python 3.12 install using only `requirements.txt` starts the integrated app. Keep the tracked routing JSON, synthetic simulation bundle, and USPS reference CSV in the release. Scikit-learn and skops version pins support the checked-in simulation bundle and offline parcel workflow. Streamlit and some transitive dependencies are resolved at build time, so rerun the five-page smoke check after a new hosted build. Check that private sharing is still restricted in Streamlit and smoke-test with an authorized account after owner-approved release. Cloud checks establish local readiness. The hosted build and authenticated private app are outside this verification.
 

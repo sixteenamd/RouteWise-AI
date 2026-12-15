@@ -23,7 +23,7 @@ def open_lab():
 
 def chapter(app, number):
     field = app.selectbox(key="lab_menu")
-    field.select(field.options[number]).run()
+    field.select(f"{number}. {LESSONS[number-1].title}").run()
     assert not app.exception and not app.warning
     assert app.expander[0].label == "Technical Deep Dive"
     assert any(item.value == LESSONS[number-1].technical for item in app.markdown)
@@ -35,19 +35,38 @@ def click(app, label):
     assert not app.exception and not app.warning
 
 
-def test_independent_navigation_and_knowledge_checks():
-    app = open_lab()
+def test_independent_navigation_and_takeaways():
+    app = AppTest.from_file(APP, default_timeout=20).run()
+    app.session_state["lab_complete"] = {0, 7}
+    app.session_state["lab_answer_0"] = "obsolete"
+    app.session_state["lab_location"] = "Course overview"
+    app.session_state["lab_menu"] = "removed section"
+    app.switch_page("app_pages/machine_learning_lab.py").run()
     assert app.title[0].value == "Machine Learning Lab"
     assert "shipment" not in app.session_state
-    click(app, "Start learning")
-    app.radio(key="lab_answer_0").set_value(LESSONS[0].choices[0]).run()
-    assert not app.session_state["lab_complete"]
-    app.radio(key="lab_answer_0").set_value(LESSONS[0].choices[1]).run()
-    assert app.session_state["lab_complete"] == {0}
-    for number in range(2, 17):
+    assert not app.exception
+    assert "lab_complete" not in app.session_state and "lab_answer_0" not in app.session_state
+    click(app, "Explore the Curriculum")
+    assert len(LESSONS) == 16
+    assert {b.label for b in app.button} == {f"{i}. {lesson.title}" for i, lesson in enumerate(LESSONS, 1)}
+    click(app, "13. Stress the forecast")
+    click(app, "Previous chapter")
+    assert app.selectbox(key="lab_menu").value.startswith("12.")
+    click(app, "Next chapter")
+    assert app.selectbox(key="lab_menu").value.startswith("13.")
+    for number, lesson in enumerate(LESSONS, 1):
         chapter(app, number)
+        assert any(lesson.takeaway in item.value for item in app.markdown)
+        assert not any("Knowledge check" in item.value for item in app.markdown)
+        assert not app.get("progress")
+        assert not any((item.key or "").startswith("lab_answer_") for item in app.radio)
+        assert Path(APP.parent / lesson.source).is_file()
     assert "education_result" not in app.session_state
-    app.selectbox(key="lab_menu").select("Research dashboard").run()
+    click(app, "Technical methodology and sources")
+    click(app, "3. " + LESSONS[2].title)
+    assert app.selectbox(key="lab_menu").value.startswith("3.")
+    chapter(app, 9)
+    click(app, "Research dashboard")
     for topic in TOPICS:
         app.selectbox[1].select(topic).run()
         assert not app.exception and not app.warning, topic
@@ -94,6 +113,7 @@ def test_interactive_models_and_locked_project():
         app.radio[0].set_value(key).run()
         click(app, "Run experiment")
         click(app, "Finalize choice and evaluate 2025")
+        assert app.get("download_button")
         assert "Test model" in app.session_state["lab_project_" + key + "_final"]
         assert not any(b.label == "Run experiment" for b in app.button)
     assert app.session_state["education_result"] == {"selection": "preserve"}

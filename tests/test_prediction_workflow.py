@@ -40,23 +40,20 @@ def analyze(app):
 
 
 def explore(app):
-    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
-    return app.radio(key="research_area").set_value("Modeling & Prediction Workflow").run()
+    app.switch_page("app_pages/machine_learning_lab.py").run()
+    return app.selectbox(key="lab_menu").set_value("Compare prediction models").run()
 
 
-def test_learning_tab_distinguishes_general_practice_from_project_methods():
-    app = explore(AppTest.from_file(APP, default_timeout=20).run().switch_page("app_pages/ml_predictions.py").run())
+def test_methodology_and_chapters_distinguish_project_methods():
+    app = explore(AppTest.from_file(APP, default_timeout=20).run())
     assert not app.exception
-    assert [tab.label for tab in app.tabs] == ["Compare predictions", "Learn the workflow"]
-    lessons = app.tabs[1].expander
-    assert [item.label.split(". ", 1)[1] for item in lessons] == [
-        "Define the problem", "Understand the data", "Prepare the data", "Choose a model",
-        "Train and tune", "Evaluate", "Interpret and use results", "Improve and monitor",
-    ]
-    assert all(item.markdown[0].value == "**In practice**" and item.markdown[2].value == "**In RouteWise**"
-               for item in lessons)
-    assert any("did not run a hyperparameter search" in x.value for x in lessons[4].markdown)
-    assert any("3,851 holdout deliveries" in x.value for x in lessons[5].markdown)
+    assert any("No current reviewed prediction" in item.value for item in app.info)
+    assert any(button.label == "5. Engineer model inputs" for button in app.button)
+    app.selectbox(key="lab_menu").select("Technical methodology and sources").run()
+    assert not app.exception
+    assert any("did not run a hyperparameter search" in x.value for x in app.markdown)
+    assert any("3,851 holdout deliveries" in x.value for x in app.markdown)
+    assert any("public-profile bundle" in x.value for x in app.markdown)
 
 
 def test_model_selector_explores_current_shipment_without_changing_rankings_or_saved_decisions(monkeypatch):
@@ -78,9 +75,10 @@ def test_model_selector_explores_current_shipment_without_changing_rankings_or_s
     shipment = app.session_state["shipment"].copy()
     _, case = current_case(shipment, before)
 
-    next(button for button in app.button if button.label == "Explore prediction workflow").click().run()
+    next(button for button in app.button if button.label == "Explore the Machine Learning Lab").click().run()
     assert not app.exception
-    assert app.radio(key="research_area").value == "Modeling & Prediction Workflow"
+    app.switch_page("app_pages/machine_learning_lab.py").run()
+    assert app.selectbox(key="lab_menu").value == "Compare prediction models"
     selector = next(field for field in app.selectbox if field.label == "Delivery-time model to explore")
     assert selector.value == "ridge"
     assert any(f"UPS Ground · Snowstorm · **{case['days']:.2f} modeled days**" in x.value for x in app.markdown)
@@ -113,6 +111,14 @@ def test_model_selector_explores_current_shipment_without_changing_rankings_or_s
     assert app.session_state["education_result"] == before
     assert compare(app.session_state["education_result"], []) == comparison
     assert app.session_state["shipment"] == shipment
+    assert history.records() == records
+    assert any("state reference distance" in item.value for item in app.caption)
+    assert sum("Arrival window" in item.value for item in app.caption) == 2
+    next(b for b in app.button if b.label == "Return to Delivery Dashboard").click().run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    assert not app.exception
+    assert app.selectbox(key="rw_weather_scenario").value == "Snowstorm"
+    assert app.session_state["education_result"] == before
     assert history.records() == records
 
 
