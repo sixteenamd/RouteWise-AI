@@ -4,7 +4,9 @@ import pandas as pd
 import streamlit as st
 
 from scripts.audit_precision import audit
-from src.education.prediction_workflow import FIXED_SETTINGS, INTERVAL, TRAINING, reviewed_forest_report
+from src.education.prediction_workflow import (
+    FIXED_SETTINGS, INTERVAL, MODEL_LABELS, TRAINING, duration_rows, reviewed_forest_report,
+)
 from src.ml_lab.data import evidence
 from src.us_simulation.lab import load_public_report
 
@@ -22,6 +24,30 @@ def reliability(bins):
         tooltip=["mean_probability", "observed_frequency", "count"])
     st.altair_chart((line + dots).properties(height=215), use_container_width=True)
     st.caption("Above the dashed equality line, misses occurred more often than predicted. Each point represents a bin.")
+
+
+def duration_scores(report, forest_report):
+    with st.expander("Compare synthetic evaluation results"):
+        scores = report["selection_mae_days"]
+        ridge = report["objectives"]["duration"]
+        for column, (key, holdout) in zip(st.columns(2), duration_rows(report)):
+            name = MODEL_LABELS[key]
+            with column.container(border=True, key=f"rw_panel_duration_{key}"):
+                st.write(f"**{name}**")
+                st.write(f"2024 selection MAE · **{scores[key]:.3f} days**")
+                st.write(f"2025 holdout MAE · **{holdout['mae_days']:.3f} days**")
+                st.write(f"2025 holdout RMSE · **{holdout['rmse_days']:.3f} days**")
+                duration = ridge if key == report["duration_model"] else forest_report
+                if duration:
+                    normal = duration["holdout"]["interval_holdout_coverage"]
+                    stress = duration["stress"]["interval_holdout_coverage"]
+                    st.write(f"{name} interval coverage · **{normal:.1%}** holdout · **{stress:.1%}** stress")
+                else:
+                    st.caption("Random forest interval coverage is unavailable without its verified evaluation report.")
+        holdout = ridge["holdout"]
+        st.caption(f"Ridge was selected using 2024 MAE. The training-median baseline scored "
+                   f"{holdout['baseline_mae_days']:.3f} days MAE and {holdout['baseline_rmse_days']:.3f} days RMSE "
+                   "on the 2025 synthetic holdout.")
 
 
 def research(topic=None):
@@ -64,12 +90,7 @@ def research(topic=None):
                      f"and Brier {risk['stress']['brier']:.3f} exceeded baseline {risk['stress']['baseline_brier']:.3f}. "
                      "The ordinary gains over the expanded evaluation were small and the shift problem persisted.")
         else:
-            other = duration["other_duration_model"]
-            forest = reviewed_forest_report()
-            st.write(f"Holdout MAE · Ridge {normal['mae_days']:.3f} days · forest {other['mae_days']:.3f} days. "
-                     "Ridge supplies dashboard duration. A separate calibrated logistic regression estimates service risk.")
-            if forest:
-                st.caption(f"Exploratory forest interval coverage {forest['holdout']['interval_holdout_coverage']:.1%}.")
+            duration_scores(report, reviewed_forest_report())
             st.caption(INTERVAL)
     elif topic == "Holdout and baselines":
         rows = []

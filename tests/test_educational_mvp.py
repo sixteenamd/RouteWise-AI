@@ -135,13 +135,16 @@ def test_interactive_shipment_prediction_save_and_offline_assistant(monkeypatch)
     app.switch_page("app_pages/ml_predictions.py").run()
     assert all("Confirm " not in selector.label for selector in app.selectbox)
     assert len(app.dataframe[0].value) == 6
-    assert list(app.dataframe[1].value['Scenario']) == [
+    assert app.selectbox(key="rw_weather_scenario").options == [
         'Clear', 'Heavy rain', 'Snowstorm', 'Strong winds', 'Severe regional disruption',
     ]
     assert {item["carrier"] for item in app.session_state["education_result"]["options"]} == {"USPS", "UPS", "FEDEX"}
     assert any("Educational model estimate" in item.value for item in app.caption)
     notes = next(panel for panel in app.expander if panel.label == "How RouteWise Calculates This")
     assert any("Synthetic-data simulation" in item.value for item in notes.markdown)
+    assert not notes.table and not notes.dataframe
+    assert any("Ridge regression" in item.value for item in notes.markdown)
+    assert any("calibrated logistic regression" in item.value for item in notes.markdown)
     assert len(app.metric) == 4
     assert any("Illustrative arrival" in item.value for item in app.markdown)
     app.switch_page("app_pages/ml_predictions.py").run()

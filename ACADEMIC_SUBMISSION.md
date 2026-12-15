@@ -24,9 +24,12 @@ The packaging workflow uses the same command. Open the private repository’s **
 
 My Shipments can export completed acceptance and delivery timestamp pairs after the viewer explicitly confirms permission to share them. It excludes demo records, tracking identifiers and ZIPs. An outcome is known no earlier than the recorded or export timestamp available to the pipeline. The export does not infer an original carrier promise date or when it was known. Retraining or validation would require provenance review, consent, event quality checks, chronological splits, and independent real-world testing. No active model learns automatically from saved outcomes.
 
-## Interactive course
+## Machine Learning Lab
 
 The fifth Streamlit page, **Machine Learning Lab**, can be used independently
 of the archives. The explorer includes 800 sampled academic v2 scenarios.
-Training exercises use a separate practice seed. See the
-[course and evidence guide](MACHINE_LEARNING_LAB.md) for instructions.
+Training exercises use a separate practice seed. Open **Explore the Curriculum**
+and choose chapter 16 for the downloadable practice report. **Research dashboard**
+separates the active results, expanded evaluation and experimental refit.
+**Technical methodology and sources** links to the supporting evidence. See the
+[lab and evidence guide](MACHINE_LEARNING_LAB.md) for instructions.

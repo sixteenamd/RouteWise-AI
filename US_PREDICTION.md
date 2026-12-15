@@ -1,6 +1,6 @@
 # U.S. parcel delivery prediction
 
-RouteWise has **zero verified, usable U.S. parcel records with both an original delivery deadline and an actual delivery event**. The U.S. Delivery Prediction section in ML Predictions shows availability and data requirements only. Amazon routing and the separately labeled synthetic lab are independent research views. The operational prediction view does not import parcel data, fit models, load real U.S. parcel artifacts, or contact external services.
+RouteWise has **zero verified, usable U.S. parcel records with both an original delivery deadline and an actual delivery event**. This document describes the offline requirements for future observed-data modeling. The dashboard uses synthetic outcomes. **Machine Learning Lab** separates the public-profile model comparison, earlier simulation and Amazon routing research. None establishes operational parcel accuracy.
 
 ## Acquire records at no cost
 

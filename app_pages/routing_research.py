@@ -19,7 +19,11 @@ def render():
         "for multi-stop Amazon routes. Selecting an example swaps saved results. "
         "This is not an on-demand route optimizer."
     )
-    st.caption("This research does not estimate parcel delivery dates, delay probabilities, carrier rates, or actual travel time.")
+    st.write("The ranker learns which stop might follow another. Route optimization would require an "
+             "objective such as minimizing travel time and evidence about travel between stops. "
+             "A closer match to a historical sequence alone cannot show that the route was more efficient.")
+    st.caption("The dashboard’s estimated carrier network map is independent of these stop sequences. "
+               "This research does not estimate parcel delivery dates, delay probabilities, carrier rates, or actual travel time.")
     try:
         result = json.loads(BUNDLE.read_text(encoding="utf-8"))
     except (OSError, ValueError):

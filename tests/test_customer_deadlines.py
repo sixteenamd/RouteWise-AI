@@ -136,6 +136,26 @@ def test_dashboard_deadline_edit_reuses_quotes_and_saved_history(monkeypatch):
     assert app.session_state["shipment"]["deliver_by"] == changed
     assert app.session_state["carrier_quotes"] == [saved_quote]
     assert app.session_state["education_result"]["shipment"]["deliver_by"] == changed
+    app.selectbox(key="rw_weather_scenario").select("Heavy rain").run()
+    selected = app.session_state["education_result"]["selected"]
+    next(button for button in app.button if button.label == "Explore the Machine Learning Lab").click().run()
+    app.switch_page("app_pages/machine_learning_lab.py").run()
+    assert app.selectbox(key="lab_menu").value == "Compare prediction models"
+    assert "lab_destination" not in app.session_state
+    assert app.dataframe[0].value["Scenario"].tolist() == [
+        "Clear", "Heavy rain", "Snowstorm", "Strong winds", "Severe regional disruption",
+    ]
+    assert len(app.dataframe[1].value) == 6
+    app.selectbox(key="rw_exploration_duration_picker").set_value("random_forest").run()
+    assert any(str(changed) in item.value for item in app.caption)
+    next(b for b in app.button if b.label == "Return to Delivery Dashboard").click().run()
+    app.switch_page("app_pages/ml_predictions.py").run()
+    assert not app.exception
+    assert app.radio(key="delivery_section").value == "Shipping decision"
+    assert app.session_state["education_result"]["selected"] == selected
+    assert app.selectbox(key="rw_weather_scenario").value == "Heavy rain"
+    assert app.session_state["shipment"]["deliver_by"] == changed
+    assert app.session_state["carrier_quotes"] == [saved_quote]
     next(field for field in app.date_input if field.label == "Deliver by").set_value(None).run()
     assert not app.exception
     assert "deliver_by" not in app.session_state["shipment"]

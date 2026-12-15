@@ -8,6 +8,8 @@ import streamlit as st
 def industry_research():
     st.subheader("Historical USPS service performance")
     st.caption("National Market Dominant mail products, fiscal years 2019–2020. Published percentages describe the selected mail product during those years. They do not measure current parcel performance.")
+    st.write("Compare each observed quarter with its published target. These aggregate figures help "
+             "benchmark service reporting. The simulator generates its own parcel outcomes independently.")
     path = Path(__file__).resolve().parents[1] / "references/prc_service_performance.csv"
     data = pd.read_csv(path)
     product = st.selectbox("Mail product", data["product"].unique(), key="industry_mail_product")

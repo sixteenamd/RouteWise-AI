@@ -13,7 +13,7 @@ from src.us_simulation.lab import (
     load_public_forest, load_public_forest_report, load_public_report, predict_duration_scenario,
 )
 
-WORKFLOW_TAB = "Modeling & Prediction Workflow"
+WORKFLOW_TAB = "Compare prediction models"
 MODEL_LABELS = {"ridge": "Ridge regression", "random_forest": "Random forest"}
 DURATION_MODEL_KEY = "rw_exploration_duration_model"
 FOREST_FALLBACK = "Random forest artifact unavailable. Showing the reviewed Ridge result."

@@ -1,6 +1,6 @@
 # U.S. Delivery Simulation Lab
 
-**Synthetic-data simulation — not a validated real-world forecast.** Find the lab under **ML Predictions → U.S. Delivery Simulation Lab**. It compares two hypothetical weather scenarios for the same parcel and displays duration, a nominal 90% interval, and the probability of missing the simulated deadline, all conditional on delivery. The operational U.S. prediction section continues to report that a model is unavailable.
+**Synthetic-data simulation — not a validated real-world forecast.** Find the lab under **Machine Learning Lab → U.S. Delivery Simulation Lab**. It compares two hypothetical weather scenarios for the same parcel and displays duration, a nominal 90% interval, and the probability of missing the simulated deadline, all conditional on delivery. This earlier study uses `models/us_simulation`. For the current dashboard’s public-profile bundle, see [Prediction workflow](PREDICTION_WORKFLOW.md).
 
 ## Simulator assumptions
 

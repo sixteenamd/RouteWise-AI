@@ -204,19 +204,16 @@ def test_artifact_requires_review_digest_and_coverage(tmp_path):
 
 
 @pytest.mark.parametrize("previous_area", [None, "U.S. Delivery Prediction", "Prediction Workflow"])
-def test_model_lab_defaults_to_prediction_workflow(previous_area):
+def test_dashboard_ignores_retired_research_state(previous_area):
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
-    app.switch_page("app_pages/ml_predictions.py").run()
     if previous_area:
         app.session_state["research_area"] = previous_area
-    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
+        app.session_state["delivery_section"] = "Model Lab & Methodology"
+    app.switch_page("app_pages/ml_predictions.py").run()
     assert not app.exception
-    assert app.radio(key="research_area").value == "Modeling & Prediction Workflow"
-    assert app.radio(key="research_area").options == [
-        "Modeling & Prediction Workflow", "U.S. Last-Mile Routing",
-        "U.S. Delivery Simulation Lab", "Historical Industry Research",
-    ]
-    assert any(item.value == "Modeling & Prediction Workflow" for item in app.subheader)
+    assert app.radio(key="delivery_section").options == ["Shipping decision", "Carrier quotes"]
+    assert app.radio(key="delivery_section").value == "Shipping decision"
+    assert "research_area" not in app.session_state
 
 
 @pytest.mark.parametrize("objective", ["duration", "delay"])

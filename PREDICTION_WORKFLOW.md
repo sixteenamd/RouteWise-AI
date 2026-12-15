@@ -1,14 +1,19 @@
 # How RouteWise predicts delivery time and service-deadline risk
 
-Open **Delivery Dashboard → Model Lab & Methodology → Modeling & Prediction Workflow**.
-From a shipment dashboard you can also open **How RouteWise Calculates This**
-and select **Explore prediction workflow**. Ridge is the default. Choose
-**Random forest** to focus on an exploratory duration estimate. **Compare
-predictions** shows both estimates, their own intervals, and the forest-minus-Ridge
-difference for the same shipment, service, and weather scenario. The chosen
-model supplies the illustrative arrival window shown in the explorer. **Learn
-the workflow** walks through eight modeling steps, with general practice and
-the project’s own methods shown in each step.
+Open **Machine Learning Lab → Compare prediction models**. For a direct
+comparison from **Delivery Dashboard → Shipping decision**, select a
+service and weather scenario, expand **How RouteWise Calculates This** and
+choose **Explore the Machine Learning Lab**. Ridge is the default. Choose
+**Random forest** to highlight its exploratory estimate. Both models use the
+same shipment inputs. Compare their durations, calibrated intervals, arrival
+windows and the forest-minus-Ridge difference. Select **Return to Delivery
+Dashboard** to resume the shipping decision.
+
+Without an analyzed shipment, inspect the synthetic evaluations or open
+**Shipment Planner**. Use **Explore the Curriculum** for experiments,
+chapter 9 for metric definitions, **Research dashboard** for evaluation
+details and **Technical methodology and sources** for the project methods.
+See the [lab guide](MACHINE_LEARNING_LAB.md#migration-inventory).
 
 Shipping decisions, rankings and recommendations continue to use Ridge. If the
 forest artifact is unavailable, the panel explains the failure and shows the

@@ -16,9 +16,8 @@ def page(name):
 
 def test_routing_view_handles_absent_bundle(monkeypatch, tmp_path):
     monkeypatch.setattr(routing_research, "BUNDLE", tmp_path / "missing.json")
-    app = page("ml_predictions")
-    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
-    app.radio(key="research_area").set_value("U.S. Last-Mile Routing").run()
+    app = page("machine_learning_lab")
+    app.selectbox(key="lab_menu").set_value("U.S. Last-Mile Routing Research").run()
     assert not app.exception
     assert "unavailable" in app.info[0].value
 
@@ -39,19 +38,17 @@ def test_research_switches_sequence_from_reviewed_contract(monkeypatch, tmp_path
         }],
     }))
     monkeypatch.setattr(routing_research, "BUNDLE", path)
-    app = page("ml_predictions")
-    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
-    app.radio(key="research_area").set_value("U.S. Last-Mile Routing").run()
+    app = page("machine_learning_lab")
+    app.selectbox(key="lab_menu").set_value("U.S. Last-Mile Routing Research").run()
     assert not app.exception
     assert app.dataframe[1].value["stop"].tolist() == ["0", "2", "1"]
-    app.selectbox[1].set_value("nearest").run()
+    app.selectbox[2].set_value("nearest").run()
     assert app.dataframe[1].value["stop"].tolist() == ["0", "1", "2"]
 
 
 def test_public_usps_chart_filters_to_selected_product():
-    app = page("ml_predictions")
-    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
-    app.radio(key="research_area").set_value("Historical Industry Research").run()
+    app = page("machine_learning_lab")
+    app.selectbox(key="lab_menu").set_value("Historical Industry Research").run()
     assert not app.exception
     assert len(app.dataframe[0].value) == 8
     initial = app.dataframe[0].value.copy()
@@ -76,9 +73,8 @@ def test_offline_chat_works_without_credentials_and_supports_followups(monkeypat
 
 
 def test_integrated_bundle_renders_all_examples_and_reports_weaker_primary_score():
-    app = page("ml_predictions")
-    app.radio(key="delivery_section").set_value("Model Lab & Methodology").run()
-    app.radio(key="research_area").set_value("U.S. Last-Mile Routing").run()
+    app = page("machine_learning_lab")
+    app.selectbox(key="lab_menu").set_value("U.S. Last-Mile Routing Research").run()
     assert not app.exception
     table = app.dataframe[0].value.set_index("Method")
     assert table.loc["Trained ranking model", "Kendall tau"] == -0.0151
@@ -90,10 +86,10 @@ def test_integrated_bundle_renders_all_examples_and_reports_weaker_primary_score
     examples = json.loads(routing_research.BUNDLE.read_text())["examples"]
     assert len(examples) == 5
     for example in examples:
-        app.selectbox[0].set_value(example["name"]).run()
+        app.selectbox[1].set_value(example["name"]).run()
         assert not app.exception
         for method, sequence in example["sequences"].items():
-            app.selectbox[1].set_value(method).run()
+            app.selectbox[2].set_value(method).run()
             assert not app.exception
             assert app.dataframe[1].value["stop"].tolist() == [
                 example["stops"][index]["stop"] for index in sequence

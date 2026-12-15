@@ -10,7 +10,7 @@ DISCLAIMER = "Synthetic-data simulation — not a validated real-world forecast.
 
 
 def render():
-    st.title("U.S. Delivery Simulation Lab")
+    st.header("U.S. Delivery Simulation Lab")
     st.warning(DISCLAIMER)
     st.caption(
         "Compare hypothetical parcel scenarios. Carrier names identify simulated service categories. "
@@ -21,6 +21,12 @@ def render():
     except (OSError, KeyError, ValueError, skops.io.exceptions.UntrustedTypesFoundException):
         st.error("The synthetic simulation bundle could not be loaded.")
         return
+
+    st.markdown("**Earlier simulation study** · [Original bundle and evaluation]"
+                "(https://github.com/sixteenamd/RouteWise-AI/blob/main/models/us_simulation/results.json)")
+    st.caption(f"Seed {report['config']['seed']} · {report['intake']['input_rows']:,} generated scenarios. "
+               "The controls and scores below use the earlier simulator. The Delivery Dashboard uses a later "
+               "public-profile fit with published service windows and seasonal weather priors.")
 
     with st.form("us_delivery_simulation"):
         a, b = st.columns(2)
