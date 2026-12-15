@@ -116,5 +116,6 @@ def render():
         st.caption(ATTRIBUTION)
         st.page_link("app_pages/recommendations.py", label="Ask RouteWise how a prediction was produced")
     with lessons:
+        st.page_link("app_pages/machine_learning_lab.py", label="Try the Machine Learning Lab experiments")
         render_lessons(report)
     st.markdown(f"[Prediction workflow, data sources and reproduction]({DOCS})")

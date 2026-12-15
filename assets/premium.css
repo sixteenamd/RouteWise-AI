@@ -150,3 +150,13 @@ table.rw-outlook-prices { width:100%; margin:0; border-collapse:separate; border
 .rw-tracking-stages li { border-radius:8px; padding:.35rem .62rem; background:#eef1f3; color:#4a5a68; font-size:.8rem; }
 .rw-tracking-stages li.recorded { background:#dcefe8; color:#125247; font-weight:650; }
 .rw-tracking-stages small { display:block; font-size:.72rem; font-weight:400; }
+
+.rw-lab-flow { display:grid; gap:.2rem; color:var(--rw-teal); text-align:center; font-weight:650; }
+.rw-lab-flow > div { display:flex; justify-content:center; flex-wrap:wrap; gap:.45rem; }
+.rw-lab-flow span {
+  flex:1 1 6rem; max-width:14rem; border:1px solid #ccdfdd; padding:.5rem .35rem;
+  border-radius:10px; background:#eff7f5; font-size:.9rem; overflow-wrap:anywhere;
+}
+.rw-lab-flow span.selected { background:var(--rw-teal); color:white; }
+[class*="st-key-rw_panel_lab_unit_"] button { justify-content:flex-start; text-align:left; }
+[class*="st-key-rw_panel_lab_"] [data-testid=stCaptionContainer] p { color:#476270 !important; }
