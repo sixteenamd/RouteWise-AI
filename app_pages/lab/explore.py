@@ -95,11 +95,11 @@ def eda():
         cells = matrix.rename_axis("Feature").reset_index().melt("Feature")
         chart = alt.Chart(cells).mark_rect().encode(
             x=alt.X("Feature:N", sort=labels, axis=alt.Axis(labelAngle=-55, labelOverlap=False), title=None),
-            y=alt.Y("variable:N", title=None, sort=labels),
+            y=alt.Y("variable:N", title=None, sort=labels, axis=alt.Axis(labelOverlap=False)),
             color=alt.Color("value:Q", scale=alt.Scale(domain=[-1, 1], scheme="redblue"),
                             legend=alt.Legend(orient="bottom", title="Pearson r", gradientLength=125)),
             tooltip=["Feature", "variable", "value"])
-        st.altair_chart(chart.properties(height=230), use_container_width=True)
+        st.altair_chart(chart.properties(height=345), use_container_width=True)
         st.caption("Hover over a cell for Pearson r. Blank cells lack variation or enough paired observations. "
                    "A strong association can arise from shared simulator inputs.")
         return

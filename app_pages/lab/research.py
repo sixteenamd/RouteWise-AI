@@ -93,7 +93,8 @@ def research(topic=None):
         st.caption("Only bins with at least 30 observations appear in the active report.")
     elif topic == "Recorded thresholds":
         st.dataframe(pd.DataFrame(risk["precision_recall"]).round(4), hide_index=True)
-        st.caption("Only recorded operating points are shown. Explore other thresholds with practice predictions.")
+        st.caption("Only recorded operating points with at least 30 alerts are shown. Precision counts true misses "
+                   "among alerts. Recall counts alerted cases among actual misses. Explore other thresholds with practice predictions.")
     elif topic == "Weather and importance":
         key = st.radio("Objective", ["duration", "delay"], horizontal=True)
         metric = "mae_days" if key == "duration" else "brier"
@@ -120,7 +121,10 @@ def research(topic=None):
         st.caption("Higher coverage means fewer misses of the interval. Lower MAE, RMSE and Brier are better. "
                    "Coverage and late share are fractions.")
         st.dataframe(table.round(4))
-        st.write("Weather effects scale to 1.8×, disruptions rise from 9% to 24% and handling adds 1.4 days. "
+        stress = report["stress_config"]
+        st.write(f"Weather effects scale to {stress['weather_scale']:g}×, disruptions rise from "
+                 f"{report['config']['disruption_probability']:.0%} to {stress['disruption_probability']:.0%} "
+                 f"and handling adds {stress['fixed_slowdown_days']:g} days. "
                  "Many low-scored parcels now miss. Confident underestimates hurt squared loss more than the "
                  "constant forecast. Higher prevalence lifts the ranking baseline and can boost average precision.")
         with st.expander("Inspect severe-shift calibration"):

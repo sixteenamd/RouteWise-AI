@@ -64,7 +64,7 @@ def classification(valid):
     if view == "ROC":
         x, y, _ = roc_curve(actual, prob)
         labels = ["False positive rate", "Recall"]
-        st.caption("Toward the upper left, fewer on-time shipments are flagged at a given recall.")
+        st.caption("Each point uses a different threshold. Toward the upper left, fewer on-time shipments are flagged at a given recall.")
     else:
         y, x, _ = precision_recall_curve(actual, prob)
         labels = ["Recall", "Precision"]
@@ -100,6 +100,9 @@ def playground(late):
     objective = "late" if late else "duration"
     algorithm = st.selectbox("Practice model", CLASSIFIERS if late else REGRESSORS)
     config = settings(algorithm, objective, baseline="Late rate" if late else "Median")
+    if not late:
+        st.caption("Ridge and forest were project candidates. The other algorithms are supplemental. "
+                   "To compare models, run two settings and expand the recent results.")
     st.caption("Five inputs · planned time, weather, state distance, weight and holiday pressure. "
                "Train on 2022–23, validate on 2024. Practice probabilities are raw scores.")
     key = f"lab_{objective}_run"
