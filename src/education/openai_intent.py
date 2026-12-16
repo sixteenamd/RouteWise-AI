@@ -18,13 +18,13 @@ MODEL = "gpt-4.1-mini"
 ENDPOINT = "https://api.openai.com/v1/responses"
 API_TIMEOUT = 30
 MAX_RESPONSE_BYTES = 65_536
-MODELS = (MODEL, "gpt-4.1-mini-2025-04-14")
+MODELS = (MODEL, "gpt-4.1-mini-2025-04-14", "gpt-5.4-mini")
 DEFAULT_LEDGER = "/tmp/routewise-assistant-budget.sqlite3"
-ONLINE = "Online — OpenAI connection verified"
-UNVERIFIED = "Configured — Connection not yet tested"
-OFFLINE = "Offline — Local assistant available"
-LIMIT = "Usage limit reached — Offline fallback active"
-UNAVAILABLE = "API unavailable — Offline fallback active"
+ONLINE = "AI connected — successful API request confirmed"
+UNVERIFIED = "AI ready — configured but not yet contacted"
+OFFLINE = "Offline mode — local assistant available"
+LIMIT = "Usage limit reached — local fallback active"
+UNAVAILABLE = "API unavailable — local fallback active"
 
 
 class Unavailable(ValueError):
@@ -45,10 +45,10 @@ class _Response:
     request_id: str | None
 
 
-def _transport_failure(error, **metadata):
+def _transport_failure(error, timeout=API_TIMEOUT, **metadata):
     reason = error.reason if isinstance(error, URLError) else error
     if isinstance(reason, TimeoutError):
-        detail = f"The OpenAI request timed out. The connection and read timeout is {API_TIMEOUT} seconds."
+        detail = f"The OpenAI request timed out. The connection and read timeout is {timeout} seconds."
     elif isinstance(reason, ssl.SSLError):
         detail = "The SSL/TLS connection to OpenAI failed. Check the deployment's certificate trust and HTTPS proxy."
     else:
@@ -61,18 +61,18 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def post(key, payload):
+def post(key, payload, timeout=API_TIMEOUT):
     request = Request(ENDPOINT, data=json.dumps(payload).encode(), method="POST", headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
     })
-    with build_opener(NoRedirect()).open(request, timeout=API_TIMEOUT) as response:
+    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         status_code = response.status
         request_id = response.headers.get("x-request-id")
         metadata = {"status_code": status_code, "request_id": request_id}
         try:
             body = response.read(MAX_RESPONSE_BYTES + 1)
         except (OSError, HTTPException) as error:
-            raise _transport_failure(error, **metadata) from None
+            raise _transport_failure(error, timeout, **metadata) from None
     if len(body) > MAX_RESPONSE_BYTES:
         raise Unavailable(UNAVAILABLE, "The HTTP response exceeded the configured size limit.", **metadata)
     try:
@@ -82,8 +82,10 @@ def post(key, payload):
     return _Response(parsed, status_code, request_id)
 
 
-def reserve(path, cap, *, session=None, request_id=None, now=None):
-    """Atomically reserve one conservative cent per attempt, including failures."""
+def reserve(path, cap, *, session=None, request_id=None, now=None, cents=1):
+    """Share the original cap and duplicate/rate limits with larger reservations."""
+    if type(cents) is not int or cents < 1 or not path or str(path) == ":memory:":
+        return False
     with closing(sqlite3.connect(path, timeout=2)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute("CREATE TABLE IF NOT EXISTS education_budget (id INTEGER PRIMARY KEY, cents INTEGER)")
@@ -102,11 +104,50 @@ def reserve(path, cap, *, session=None, request_id=None, now=None):
             if counts[0] >= 60 or counts[1] >= 10:
                 return False
         reserved = connection.execute(
-            "UPDATE education_budget SET cents = cents + 1 WHERE id = 1 AND cents < ?", (cap,),
+            "UPDATE education_budget SET cents = cents + ? WHERE id = 1 AND cents <= ?", (cents, cap - cents),
         ).rowcount == 1
         if reserved and session and request_id:
+            connection.execute("CREATE TABLE IF NOT EXISTS ai_holds (request TEXT PRIMARY KEY, cents INTEGER)")
+            connection.execute("INSERT INTO ai_holds VALUES (?, ?)", (request_id, cents))
             connection.execute("INSERT INTO education_ai_attempt VALUES (?, ?, ?)", (request_id, session, current))
         return reserved
+
+
+def budget_used(path):
+    # Reading diagnostics should not create a new database.
+    from pathlib import Path
+    if not Path(path).exists():
+        return 0
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+        return db.execute("SELECT cents FROM education_budget WHERE id=1").fetchone()[0]
+
+
+def cost_cents(inputs, outputs, searches=0, model=MODEL):
+    """Standard USD per million tokens in hundredths. Round up per call."""
+    if model not in MODELS:
+        raise ValueError("Unsupported model pricing.")
+    # For variable search content reserve the entire search context per call.
+    inbound, outbound, block = (75, 450, 128_000) if model == "gpt-5.4-mini" else (40, 160, 8000)
+    units = (inputs + searches * block) * inbound + outputs * outbound
+    return max(1, searches + (units + 999_999) // 1_000_000)
+
+
+def reconcile(path, request_id, usage, searches, model=MODEL):
+    if not isinstance(usage, dict):
+        return
+    counts = [usage.get(key) for key in ("input_tokens", "output_tokens", "total_tokens")]
+    if not all(type(n) is int and 0 < n <= 2_000_000 for n in counts) or sum(counts[:2]) != counts[2]:
+        return
+    actual = cost_cents(*counts[:2], searches, model)
+    try:
+        with closing(sqlite3.connect(path, timeout=2)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            hold = db.execute("SELECT cents FROM ai_holds WHERE request=?", (request_id,)).fetchone()
+            if hold:
+                db.execute("UPDATE education_budget SET cents=cents+? WHERE id=1", (actual - hold[0],))
+                db.execute("DELETE FROM ai_holds WHERE request=?", (request_id,))
+    except sqlite3.Error:
+        pass  # A rollback keeps the full reservation.
 
 
 def classify(question, *, key, ledger, cap, approved, transport=post):
@@ -168,22 +209,42 @@ class Settings:
     model: str
     cap: int
     ledger: str
+    conversation: bool = False
+    research: bool = False
+    max_input: int = 12000
+    max_output: int = 1200
+    memory: int = 2200
+    timeout: int = API_TIMEOUT
+    searches: int = 1
+    tools: int = 1
 
     @property
     def ready(self):
-        return self.enabled and bool(self.key and self.ledger) and self.model in MODELS and 1 <= self.cap <= 10_000
+        return self.enabled and bool(self.key and self.ledger) and self.model in MODELS and (
+            1 <= self.cap <= 10_000 and 4000 <= self.max_input <= 24000 and 128 <= self.max_output <= 1500
+            and 0 <= self.memory <= 6000 and 5 <= self.timeout <= 60 and 0 <= self.searches <= 2
+            and 0 <= self.tools <= 2 and not any(c.isspace() for c in self.key)
+        )
 
 
 def load_settings(setting):
     enabled = str(setting("ROUTEWISE_AI_ENABLED")).casefold() == "true"
     if not enabled:
         return Settings(False, "", MODEL, 0, "")
-    try:
-        cap = int(setting("ROUTEWISE_AI_CAP_CENTS") or 1000)
-    except (ValueError, TypeError):
-        cap = 0
-    return Settings(True, str(setting("OPENAI_API_KEY") or ""), str(setting("ROUTEWISE_AI_MODEL") or MODEL),
-                    cap, str(setting("ROUTEWISE_AI_BUDGET_DB") or DEFAULT_LEDGER))
+    def number(name, default):
+        raw = setting("ROUTEWISE_AI_" + name)
+        try:
+            return default if raw in (None, "") else int(raw)
+        except (TypeError, ValueError):
+            return -1
+
+    return Settings(True, str(setting("OPENAI_API_KEY") or "").strip(), str(setting("ROUTEWISE_AI_MODEL") or MODEL),
+                    number("CAP_CENTS", 1000), str(setting("ROUTEWISE_AI_BUDGET_DB") or DEFAULT_LEDGER),
+                    str(setting("ROUTEWISE_AI_CONVERSATION")).casefold() == "true",
+                    str(setting("ROUTEWISE_AI_WEB_SEARCH")).casefold() == "true",
+                    number("MAX_INPUT_TOKENS", 12000), number("MAX_OUTPUT_TOKENS", 1200),
+                    number("MEMORY_TOKENS", 2200), number("TIMEOUT", API_TIMEOUT),
+                    number("MAX_SEARCHES", 1), number("MAX_TOOL_CALLS", 1))
 
 
 def vocabulary(question):
@@ -238,17 +299,31 @@ def request_json(settings, session, request_id, name, instructions, inputs, fiel
                        "required": [field], "additionalProperties": False},
         }},
     }
+    if settings.model == "gpt-5.4-mini":
+        payload["reasoning"] = {"effort": "none"}
     if len(json.dumps(payload).encode()) > 5500:
         raise Unavailable(UNAVAILABLE, "The assistant request exceeded its configured size limit.")
+    cents = cost_cents(len(json.dumps(payload).encode()) + 512, max_output_tokens, model=settings.model)
+    response = exchange(settings, session, request_id, payload, cents, transport)
+    return _read_structured_output(response, field, allowed)
+
+
+def exchange(settings, session, request_id, payload, cents, transport=None):
+    """One attempt. Never follow redirects, repeat a failed POST or log provider bodies."""
+    if not settings.ready or not request_id or not session:
+        raise Unavailable(OFFLINE)
     try:
-        reserved = reserve(settings.ledger, settings.cap, session=session, request_id=request_id)
+        reserved = reserve(settings.ledger, settings.cap, session=session, request_id=request_id, cents=cents)
     except sqlite3.Error:
         raise Unavailable(UNAVAILABLE, "The SQLite budget ledger could not reserve this request. "
                           "Check its location, write access, and lock status.") from None
     if not reserved:
         raise Unavailable(LIMIT)
     try:
-        response = (transport or post)(settings.key, payload)
+        if transport or settings.timeout == API_TIMEOUT:
+            response = (transport or post)(settings.key, payload)
+        else:
+            response = post(settings.key, payload, timeout=settings.timeout)
     except Unavailable:
         raise
     except HTTPError as error:
@@ -256,19 +331,33 @@ def request_json(settings, session, request_id, name, instructions, inputs, fiel
             detail = "OpenAI rejected this key or project. Check project access and credentials."
         elif error.code == 400:
             detail = "OpenAI rejected the request. Check the configured model and structured output settings."
+            if payload.get("tools"):
+                detail = "OpenAI rejected public research. Check model, web search and tool permissions."
         elif error.code == 404:
             detail = "Check whether the configured model is available to your OpenAI project."
         elif error.code == 429:
             detail = "OpenAI limited this request. Check project quota, available credits and limits."
+            try:
+                code = None
+                if error.headers and "application/json" in error.headers.get("Content-Type", ""):
+                    code = json.loads(error.read(4096))["error"]["code"]
+                if code == "insufficient_quota":
+                    detail = "OpenAI project quota exhausted. Check available credits."
+                elif code == "rate_limit_exceeded":
+                    detail = "Temporary rate limit. Wait before submitting another question."
+            except (OSError, HTTPException, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                pass
+        elif 500 <= error.code < 600:
+            detail = "OpenAI server error. Try another question later."
         else:
             detail = "OpenAI could not respond. Local guidance is available."
         request_id = error.headers.get("x-request-id") if error.headers is not None else None
         raise Unavailable(UNAVAILABLE, detail, status_code=error.code, request_id=request_id) from None
     except (OSError, HTTPException) as error:
-        raise _transport_failure(error) from None
+        raise _transport_failure(error, settings.timeout) from None
     except (ValueError, TypeError):
         raise Unavailable(UNAVAILABLE, "The OpenAI HTTP request or response could not be processed.") from None
-    return _read_structured_output(response, field, allowed)
+    return response
 
 
 def test_connection(settings, session, request_id, *, transport=None):

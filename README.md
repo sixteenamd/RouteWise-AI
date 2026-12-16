@@ -8,8 +8,7 @@ outcomes you record. RouteWise AI was developed for BSAN 750.
 
 ## Try the app
 
-Open the [private Streamlit app](https://routewise-ai.streamlit.app/) and sign in
-with the account that has viewer access. For a local copy, use Python 3.12.
+Open the [Streamlit app](https://routewise-ai.streamlit.app/) with an authorized viewer account. For a local copy, use Python 3.12.
 Python 3.10 is also tested. From your repository checkout:
 
 ```bash
@@ -22,6 +21,26 @@ python -m streamlit run app.py
 On Windows PowerShell, use `.\.venv\Scripts\Activate.ps1` to activate the
 environment. Open the local URL printed by Streamlit. The planner, dashboard,
 and offline assistant work without API keys.
+
+## Ask RouteWise
+
+**Ask RouteWise** is a conversational assistant grounded in the app’s calculations,
+reviewed research and your authorized shipment context. Analyze a parcel first
+to ask “Why this carrier?”, then “What if I needed it two days earlier?” and
+“Would FedEx be better?” The comparison is hypothetical. Your decision stays
+unchanged. You can also ask about recorded spending or how Ridge compares with
+Random forest. Open **Explore the evidence** when available for related sources.
+
+Local guidance works without a key. When the owner authorizes automatic
+conversation, typing a question and submitting it or selecting a suggestion
+sends a filtered question, recent discussion and relevant facts to OpenAI.
+Use **Assistant settings & diagnostics → Offline mode** to keep the exchange
+local. Keep private details out of chat. **Clear conversation** resets memory.
+
+Optional public research uses a separate approved topic without your shipment
+or chat history. Follow its inline links to check the source. A configured
+key alone does not enable expanded sharing or search.
+[Owner setup, privacy and costs](API_SETUP.md) · [How answers are grounded](OPENAI_EXPLANATIONS_PLAN.md)
 
 ## Explore the Machine Learning Lab
 

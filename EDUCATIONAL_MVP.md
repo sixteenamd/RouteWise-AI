@@ -24,18 +24,12 @@ History is session-only by default, backed by in-memory SQLite. The clearly labe
 
 Streamlit Community Cloud local files can be ephemeral. Leave session mode enabled and use JSON export/import on Community Cloud unless a deployment is available with durable storage. A hosted multi-instance database is a future adapter; the current persistence implementation is SQLite. Import validates known fields and keeps the existing record on ID collision. Imported records are user-provided. Keep exports private. [Streamlit data connections](https://docs.streamlit.io/develop/concepts/connections/connecting-to-data)
 
-## Optional OpenAI intent routing
+## Ask RouteWise
 
-The application works offline. The owner may enable a server-side Responses API call for natural-language intent selection. It produces one approved intent. Local application code supplies the actual saved facts, comparisons and model outputs. Shipment records, model results, ZIPs from stored records, and provider responses are never added to the API payload. If enabled, the viewer must explicitly opt in before sending their question text, so use ordinary questions without private information. Calls use `store: false`, a 240-character question limit and a 64-token output limit.
-
-Set the following keys as server environment variables or within `[routewise_assistant]` in Streamlit Secrets:
-
-- `ROUTEWISE_AI_ENABLED = "true"` only after explicit owner approval.
-- `OPENAI_API_KEY` for the approved project. The fixed model is `gpt-4.1-mini`.
-- `ROUTEWISE_AI_BUDGET_DB` as a private durable SQLite ledger path.
-- `ROUTEWISE_AI_CAP_CENTS` as the authorized cumulative reservation cap from 1 to 1000 cents.
-
-The app reserves one cent before every attempt, including timeouts and failures, using an atomic SQLite transaction. That conservative app allowance is separate from provider billing and depends on retaining a single durable ledger and the documented model pricing. Keep a project-level provider guard where available. No calls occur without a configured ledger, affirmative approval, and viewer opt-in. After the cap is reached or a call fails, the app falls back to local tools. No credentialed OpenAI calls were used for development. [OpenAI Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses) · [GPT-4.1 mini pricing](https://developers.openai.com/api/docs/models/gpt-4.1-mini)
+Local tools support offline analysis. Once authorized, OpenAI can explain a
+filtered question with bounded discussion and application evidence. Public
+research requires a separate owner setting and uses only public topics. See
+[configuration and privacy](API_SETUP.md) and [evidence and limits](OPENAI_EXPLANATIONS_PLAN.md).
 
 ## Private deployment verification
 

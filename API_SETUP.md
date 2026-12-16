@@ -1,64 +1,70 @@
-# Activate Ask RouteWise with OpenAI
+# Ask RouteWise owner guide
 
-Ask RouteWise starts offline. Offline mode works across the current shipment, its entered quotes and weather, and the authorized history or isolated Summit Goods Co. profile. The application performs the calculations. In online mode OpenAI can choose a read-only analysis and organize the response. The response retains the figures, evidence and caveats produced locally.
+Ask RouteWise works locally without credentials. The owner can authorize conversational explanations and, separately, paid public research. Once authorized, submitting a question or clicking a suggestion can spend credits. Opening the page, switching pages, changing controls and rerunning do not initiate a request. RouteWise continues to calculate recommendations, prices, deadlines and model outputs locally.
 
-## Get a project key
+## Configure a private deployment
 
-1. Sign in to OpenAI Platform with the university-provided account or invitation. Use the organization and project selectors to select the project that has the supplied credits. Check **Usage** and the organization’s **Billing** settings, or ask the university project owner to confirm the allocation if those pages are restricted.
-2. In that project, open **API keys** and choose **Create new secret key**. Give it a descriptive name. If your permissions allow endpoint restrictions, grant access to create Responses. Save the key privately for the next step. See [project API keys](https://platform.openai.com/api-keys), [usage](https://platform.openai.com/usage) and [billing](https://platform.openai.com/settings/organization/billing/overview).
-
-## Enter Secrets in Streamlit
-
-1. In [Streamlit Community Cloud](https://share.streamlit.io/), open **My apps**, locate RouteWise AI, and use the **⋮** menu to open **Settings → Secrets**. On the live app, **Manage app → ⋮ → Settings** also opens the workspace controls for an owner.
-2. Add the following TOML alongside any existing settings. If the section already exists, update its entries within that section. Replace only the key placeholder with your project key. Leave app sharing private if that is your existing setting.
-3. Save. After Streamlit reloads or reruns the app, open **Ask RouteWise**. If the old configuration remains visible, reload the app in the browser or use **Manage app → ⋮ → Reboot app**. [Streamlit Community Cloud secrets](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
+1. In [Streamlit Community Cloud](https://share.streamlit.io/), confirm **Settings → Sharing → Only specific people can view this app**. Check a signed-out window and an invited account. A private GitHub repository alone cannot confirm the current viewer policy. Confirm institutional approval for the data described below and the intended spending limit.
+2. Verify the funded OpenAI project, approved model, [Responses permissions](https://platform.openai.com/api-keys), [usage](https://platform.openai.com/usage) and [billing](https://platform.openai.com/settings/organization/billing/overview). Use a project-scoped key. Keep it out of chat, screenshots, Git and client code.
+3. Under **My apps → ⋮ → Settings → Secrets**, edit the existing section once, retaining unrelated entries. Use the following example only after authorization. Replace the placeholder there. Keep your existing cap and ledger path. Environment variables with these names take precedence on the server.
+4. Save, allow Streamlit to reload, and open **Ask RouteWise**. Check the disclosure and status. **AI ready** means configured. **AI connected** requires a successful response in this session. The first eligible question is enough. The optional **Test OpenAI connection** in **Assistant settings & diagnostics** makes a separate billable structured request and cannot verify web search.
 
 ```toml
 [routewise_assistant]
-OPENAI_API_KEY = "REPLACE_WITH_YOUR_OPENAI_PROJECT_KEY"
+OPENAI_API_KEY = "REPLACE_IN_STREAMLIT_SECRETS_ONLY"
 ROUTEWISE_AI_ENABLED = true
+ROUTEWISE_AI_CONVERSATION = true
+ROUTEWISE_AI_WEB_SEARCH = false
 ROUTEWISE_AI_MODEL = "gpt-4.1-mini"
 ROUTEWISE_AI_CAP_CENTS = 1000
 ROUTEWISE_AI_BUDGET_DB = "/tmp/routewise-assistant-budget.sqlite3"
+ROUTEWISE_AI_MAX_INPUT_TOKENS = 12000
+ROUTEWISE_AI_MAX_OUTPUT_TOKENS = 1200
+ROUTEWISE_AI_MEMORY_TOKENS = 2200
+ROUTEWISE_AI_TIMEOUT = 30
+ROUTEWISE_AI_MAX_TOOL_CALLS = 1
+ROUTEWISE_AI_MAX_SEARCHES = 1
 ```
 
-The cap is in U.S. cents. The recommended starting value of 1000 is $10 in application reservations. The verified configuration choices are gpt-4.1-mini and the pinned gpt-4.1-mini-2025-04-14 snapshot. Published standard text pricing is $0.40 per million input tokens and $1.60 per million output tokens. The model supports structured Responses output at low cost. Access still depends on your project. [OpenAI model documentation and pricing](https://platform.openai.com/docs/models/gpt-4.1-mini)
+**Migration.** Existing Secrets with only `ROUTEWISE_AI_ENABLED` retain restricted keyword and paragraph selection with the old consent controls. Add `ROUTEWISE_AI_CONVERSATION = true` to authorize the expanded data flow and automatic submissions. Set `ROUTEWISE_AI_WEB_SEARCH = true` only if public searches and their additional charges are separately approved. A viewer can turn off public research or choose **Offline mode**. Set `ROUTEWISE_AI_ENABLED = false` to stop all OpenAI calls, including diagnostics. [Streamlit Secrets instructions](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
 
-For cloud-local development set the same names as server environment variables, using strings for the boolean and cap. Those values override Secrets. Never place keys in Python, client-side JavaScript, source control or chat.
+## What leaves the app
 
-## Verify manually when authorized
+- **Conversation** sends the filtered question (up to 1,000 characters), selected excerpts from approved project material, a limited recent exchange and relevant facts. These can include package measurements, service and preference, requested dates, modeled windows and risks, weather scenarios, eligible quote amounts, or aggregates such as monthly spend. RouteWise keeps account IDs, stored ZIPs, tracking identifiers, individual history rows, free-text quote fields and raw datasets out of the tool payload. Some results, including individual records, are shown only locally.
+- **Public research** sends a separate predefined topic and approved domains to the Responses web search tool. It receives no raw question, conversation, shipment or history. A search for dimensional weight policies covers public rules and cannot price a private parcel. Open the linked sources and check dates and applicability. Unsupported subjects, tools or citations can leave the answer unverified.
+- **Offline mode** suppresses OpenAI requests. Existing app weather and public advisory functions have their own behavior. **Clear conversation** removes the visible exchange and its session context. A project or account change resets the conversation. Earlier answers stay labeled when the shipment changes.
+- **Keep identifying details out of questions.** Pattern filters can miss unusual identifiers. Never enter names, addresses, account or tracking numbers, credentials or confidential text. Use local mode for sensitive questions. Requests specify `store: false`. [Provider retention and data controls](https://developers.openai.com/api/docs/guides/your-data/) still apply.
 
-1. Ask RouteWise should display **Configured — Connection not yet tested**. Click **Test OpenAI connection** only when ready to authorize the single minimal billable request.
-2. Wait for **Online — OpenAI connection verified**, then check **Use OpenAI for this conversation**. The test and opt-in are per browser session. Ask “How much did I spend on shipping last month?” after loading the demo or selecting your own history. Compare the answer with My Shipments for the same month. Then ask a deadline question with a saved shipment.
-3. Open [OpenAI Usage](https://platform.openai.com/usage), filter to the configured project and model, and verify the request and actual cost.
+## Model choice and allowance
 
-Ask RouteWise sends a narrow shipping vocabulary from the question, an optional prior tool name, and shipping keywords associated with the current analysis. For current-shipment recommendations, an additional request sends the package weight and dimensions, shipping and requested delivery dates, preference, recommended service, modeled results, and the locally computed recommendation reason. It does not send ZIP codes, full questions, account details, tracking identifiers, street addresses, or shipment records. Requests use `store: false` to disable response storage for later retrieval. Provider retention and data controls still apply.
+The allowlist uses standard USD text rates at the time of review. Check [pricing](https://developers.openai.com/api/docs/pricing/) and [deprecations](https://developers.openai.com/api/docs/deprecations/) before activation. There is no automatic model upgrade.
 
-Prediction workflow questions may send the question category, selected duration model, service, synthetic weather scenario, duration, and that model’s interval. The request may also include the separate logistic regression model name and service-deadline risk. Locations, package measurements, dates, and the user’s raw question stay local. OpenAI can select a supplemental paragraph from an allowlist. RouteWise renders the text locally and keeps the original explanation if the request fails.
+| Model | Input / output per million tokens | Decision |
+| --- | --- | --- |
+| [gpt-4.1-mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini/) or `gpt-4.1-mini-2025-04-14` | $0.40 / $1.60 | Existing economical default where available. Both are scheduled for shutdown on January 14, 2027. Review migration before then. |
+| [gpt-5.4-mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini/) | $0.75 / $4.50 | Optional owner-selected model with documented web search and reasoning capabilities. This application uses reasoning effort `none` for latency and cost. Higher maximum reservation. No comparative live quality test. |
 
-## Budget and failure behavior
+[Web search](https://developers.openai.com/api/docs/guides/tools-web-search/) costs $10 per 1,000 calls plus search content. The non-preview tool uses an 8,000-input-token billing block per call for GPT-4.1 mini. For variable-content GPT-5.4 mini the app reserves 128,000 input tokens per possible search, even with low search context. Confirm the exact model, project, tool and filtering support with a separately authorized test. Unsupported configurations fall back locally.
 
-The ledger atomically reserves one cent before every request, including smoke tests, follow-on explanation requests, failures and timeouts. The app does not retry automatically. Local attempt IDs prevent duplicate calls for the same attempt. Per-session and app-wide request limits share the ledger across concurrent sessions (10 and 60 attempts per rolling minute respectively). The HTTP transport uses a 30-second connection and read timeout. The serialized request is capped at 5,500 bytes, and routing, connection, and prediction workflow responses are capped at 64 output tokens. Recommendation explanations are capped at 300.
+- Input budget 4,000–24,000 and memory 0–6,000 use conservative UTF-8 byte estimates with an extra input allowance for framing. Set memory to zero to withhold recent exchanges. Output is 128–1,500 tokens. The timeout is 5–60 seconds per connection or read. Search and built-in tool caps are each 0–2. The smaller applies and zero disables research. Private chat has no provider tool calls. One local dispatch supplies evidence.
+- Each attempt reserves input, maximum output and any permitted searches before transmission. Costs round up per request to whole cents. For example, 20,000 input and 1,500 output tokens with one search reserve 3¢ on GPT-4.1 mini. Valid usage totals reconcile once after a completed conversational response. Uncertain attempts retain the hold. Search content allowances remain conservative. The legacy and diagnostic paths retain their reservations.
+- The SQLite ledger shares the same cap across sessions using that file (1–10,000 cents, default 1,000). Duplicate request IDs are refused. Limits are 10 attempts per session and 60 per database in a rolling minute. Diagnostics show estimated reserved or spent and remaining cents. **OpenAI billing is authoritative.** Local files can reset on restart or redeploy. Separate instances may have separate ledgers. Monitor project usage, configure provider alerts or limits where available, and review cost assumptions when prices change.
 
-The ledger survives a process restart when the same file remains available. Streamlit Community Cloud can replace its local filesystem on redeployment or a cold restart. The default `/tmp` ledger therefore cannot enforce a durable cross-instance spending ceiling. Treat app reservations as conservative controls and monitor provider usage. Set project budgets or alerts with your university project administrator if available.
+## Troubleshooting
 
-### Diagnose a failed connection test
+Open **Assistant settings & diagnostics**. Share only the failure category, HTTP code and validated request ID when available. Never share raw requests, responses or Secrets.
 
-Ask RouteWise displays the failure category and stays available offline. When the response includes them, the warning shows the HTTP status and the validated OpenAI `x-request-id`. Share these two values if you need help with a failed request. Keep Secrets, response bodies and authorization headers private. [OpenAI request ID documentation](https://developers.openai.com/api/reference/overview)
-
-| Diagnostic | What to check |
+| Indicator | Check |
 | --- | --- |
-| Request timed out | Wait for the full 30-second transport timeout before deciding whether to run another connection test. |
-| Network or HTTP transport error | Check whether the deployment can reach `api.openai.com` over HTTPS. |
-| SSL/TLS connection failed | Check the deployment's certificate trust and HTTPS proxy. Keep certificate verification enabled. |
-| SQLite budget ledger failed | Check that the configured directory exists, the app can write to it, and the database is available. The reservation failed before any request was sent. |
-| HTTP 400 or 404 | Check model access and configuration. A 400 can also indicate a rejected request format. |
-| HTTP 401 or 403 | Check that the key belongs to the funded project and has Responses access. Rotate a key only through OpenAI Platform. |
-| HTTP 429 | Check the funded project's usage, billing, and API limits. |
-| JSON parsing failed | The diagnostic identifies whether the HTTP body or the model's structured text could not be decoded. If it recurs, retain the status and OpenAI request ID. |
-| Unsupported, incomplete, or declined response | Confirm the configured model supports Structured Outputs. The connection test expects a completed Responses API result with a strict `text.format` JSON schema and the value `{"result":"ok"}`. [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs) |
-| Usage limit reached | Check the local reservation cap and per-minute request limits. The offline assistant remains available. |
+| Offline or restricted mode | Owner flags, key presence, supported model, integer limits, environment overrides and viewer preference |
+| Usage limit | Remaining local cap and rolling limits. Wait a minute for a rate limit. Never reset a ledger to bypass the cap. |
+| SQLite error | Existing writable parent directory, valid database and lock availability. A failed reservation stops submission. |
+| 400 / 404 | Model availability, tool support, filters and request schema. The optional diagnostic uses strict structured output. |
+| 401 / 403 | Project key and endpoint or model permissions |
+| 429 | Quota or temporary rate limit. A recognized provider error code distinguishes these cases. Check credits and usage. |
+| 5xx, network, timeout or TLS | Provider status, outbound HTTPS to `api.openai.com`, proxy and certificate trust. Keep certificate verification on. |
+| JSON, interrupted, unsupported or rejected output | The app only displays a complete validated reply. Numeric claims, malformed links or missing web annotations can cause local fallback. |
 
-To disable online access, set `ROUTEWISE_AI_ENABLED = false` in Secrets and save. Remove `OPENAI_API_KEY` from the section if desired. Reload the app and confirm **Offline — Local assistant available**.
+There is no automatic retry. A new question can attempt recovery after 20 seconds, or 60 seconds for a local limit. For a separately approved smoke test, use fictional data, one ordinary prompt and, only if approved, one public policy prompt. Compare with the dashboard and open the citations. Check provider usage and stop at the authorized test limit. CI uses mocks and cannot verify a hosted project or live citations.
 
-Automated testing uses mocks and makes zero OpenAI requests.
+[Implementation and verification](OPENAI_EXPLANATIONS_PLAN.md)
