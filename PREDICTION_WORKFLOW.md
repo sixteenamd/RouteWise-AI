@@ -145,9 +145,8 @@ Verify the emitted model and manifest hashes and the Skops types before
 proposing a new digest. Keep the original dashboard bundle in place.
 [Public shipping data and reproduction](PUBLIC_SHIPPING_DATA.md)
 
-Ask RouteWise builds explanations locally from the current saved shipment,
-the selected duration model, service, weather scenario, and reviewed metrics. With OpenAI
-enabled and opted in, the model can select an additional approved paragraph
-from a small allowlist. The app supplies the paragraph itself, so model output
-cannot add facts or claim effects for individual features. The explanation
-still works locally when AI is disabled or fails. [OpenAI configuration and data sent](API_SETUP.md)
+Ask RouteWise computes the selected model’s evidence locally. With owner-authorized
+conversation, OpenAI can explain the filtered question using the selected service,
+modeled weather, duration, interval, separate logistic risk and relevant excerpts.
+Figures remain visible locally. No individual causal effect is inferred.
+[Privacy, offline mode and configuration](API_SETUP.md)

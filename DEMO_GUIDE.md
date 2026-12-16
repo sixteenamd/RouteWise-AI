@@ -6,7 +6,7 @@
 
 - Open the reviewed build and check all five sidebar pages. The original logo and light theme identify the application. Compare prices from their labeled public evidence and review the estimate disclosure.
 - On **My Shipments → Demo Mode**, choose **Load Demo History**. A fresh profile has 248 records, including 240 completed June–November shipments, six December shipments in transit, and two planned December shipments. There are 246 fictional recorded payments totaling $12,869.87. Opening the demo puts ordinary shipment state aside.
-- Keep Ask RouteWise offline for the rehearsed fallback. To use OpenAI, complete [API_SETUP.md](API_SETUP.md) before the presentation and explicitly run the minimal connection test yourself. A configured key does not establish a working connection.
+- For a no-spend rehearsal, confirm offline mode before submitting a question or selecting a prompt. With [owner-authorized conversation](API_SETUP.md), the first eligible question automatically contacts OpenAI. AI ready means configured. AI connected confirms a successful request.
 
 ## Show the shipment
 
@@ -23,6 +23,10 @@
 - “What did I pay the last time I sent a similar package to Denver?” should return the most recent paid match for the route and package size, with the number of comparable paid records.
 - “How can I reduce my shipping costs without sacrificing delivery performance?” should show evidence coverage and any supported flexible-deadline comparisons.
 - “How accurate have RouteWise’s delivery predictions been?” should report original prediction error using timestamped fictional deliveries. It is a demonstration of the calculation.
+
+- Follow up on a recommendation with “What if I needed it two days earlier?” and “Would FedEx be a better option?” Check the hypothetical date and verify the dashboard stayed unchanged.
+- Ask “Why was Ridge selected?” and “Explain that with an analogy.” Compare the selection evidence with the Lab. Show **Clear conversation**.
+- Only with separate web authorization and an agreed allowance, request current dimensional weight policies. Open a returned citation to confirm applicability. If no verified result appears, describe that limitation.
 
 ## Recovery
 

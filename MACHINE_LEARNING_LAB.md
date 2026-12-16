@@ -13,6 +13,22 @@ read-only comparison. Without one, you can still inspect evaluation results
 or select **Open Shipment Planner**. See the [migration inventory](#migration-inventory)
 for the location of each tool.
 
+## Ask about an experiment
+
+Open **Ask RouteWise** and try “Explain chapter 6 to a beginner,” “Why did Ridge
+beat the forest?” or “What happens to interval coverage under stress?” Use the
+chapter number to find the corresponding lesson. Open **Explore the evidence**
+for related passages and links. For predictions, choose the shipment, service,
+scenario and comparison model first. The app computes the numbers. The
+assistant can explain the difference between simulated service risk and
+your requested date. It cannot infer a causal effect from a feature value.
+
+The active public-profile simulation, expanded 120,000-row academic evaluation,
+practice models, historical mail data and Amazon routing results answer different
+questions. None establishes real parcel accuracy. Request a technical explanation
+or an analogy as a follow-up. [Optional online discussion and research](API_SETUP.md)
+require owner approval. The chapters and their experiments work independently.
+
 ## Teaching path
 
 | Chapters | Question | Practical work |
