@@ -117,7 +117,12 @@ def test_deadline_and_carrier_chain_preserves_decision(online):
     assert not any(code in online.call_args.args[1]["input"] for code in ("90210", "80202"))
     app.session_state["shipment"] = saved | {"priority": "Cheapest"}
     submit(app, "Why did you recommend this carrier?")
-    assert not body(online)["recent"] and "winner" not in body(online)["facts"]
+    # A stale dashboard must be replaced with freshly computed evidence, never reused.
+    refreshed = body(online)["facts"]
+    assert not body(online)["recent"] and refreshed["priority"] == "Cheapest"
+    assert refreshed["requested"] == str(target) and "hypothetical" not in refreshed
+    assert refreshed["reason"] == recommendation(result["options"], [], saved | {"priority": "Cheapest"}, None)[1]
+    assert app.session_state["education_result"] == result
     assert len(app.session_state["guidance_turns"]) == 4
     assert any("Earlier shipment context" in item.value for item in app.caption)
 
@@ -179,7 +184,7 @@ def test_all_chapters_and_missing_data():
     assert not collect("recommendation", "Why this carrier?").facts.get("winner")
     with pytest.raises(ValueError):
         collect("execute_shell", "open /etc/passwd")
-    assert "Specify" in collect("customer_deadline", "two days earlier",
+    assert "original delivery deadline" in collect("customer_deadline", "two days earlier",
                                 shipment={"deliver_by": None}, result={"shipment": {"deliver_by": None}}).local_text
 
 

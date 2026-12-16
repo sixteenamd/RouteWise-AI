@@ -24,12 +24,21 @@ and offline assistant work without API keys.
 
 ## Ask RouteWise
 
-**Ask RouteWise** is a conversational assistant grounded in the app’s calculations,
-reviewed research and your authorized shipment context. Analyze a parcel first
-to ask “Why this carrier?”, then “What if I needed it two days earlier?” and
-“Would FedEx be better?” The comparison is hypothetical. Your decision stays
-unchanged. You can also ask about recorded spending or how Ridge compares with
-Random forest. Open **Explore the evidence** when available for related sources.
+**Ask RouteWise** explains real app calculations using your current shipment,
+authorized history and reviewed research. You can start directly in chat.
+
+1. Ask “What happens if I need delivery two days earlier?” If details are
+   missing, reply with the requested fields. For example, enter
+   `90210 to 80202, 8 lb, 14 x 10 x 8 in, ship YYYY-MM-DD, original deadline YYYY-MM-DD, Balanced`.
+   Use actual upcoming dates. Give ZIP codes only. Never share a street address.
+2. Ask “Would FedEx be better?” or “What if money were no concern?” Compare
+   original and revised dates, modeled arrival windows and price sources.
+   Ask about severe weather to explore a synthetic disruption. Say **reset
+   scenario** to return to the saved shipment. No edits to history, the
+   dashboard or saved quotes are made.
+3. Ask “Explain prediction intervals using a simple example” or “Why did
+   Ridge beat the forest?” Read the reviewed synthetic results alongside
+   the explanation. Choose **Explore the evidence** for the related lessons.
 
 Local guidance works without a key. When the owner authorizes automatic
 conversation, typing a question and submitting it or selecting a suggestion
@@ -40,7 +49,7 @@ local. Keep private details out of chat. **Clear conversation** resets memory.
 Optional public research uses a separate approved topic without your shipment
 or chat history. Follow its inline links to check the source. A configured
 key alone does not enable expanded sharing or search.
-[Owner setup, privacy and costs](API_SETUP.md) · [How answers are grounded](OPENAI_EXPLANATIONS_PLAN.md)
+[Owner setup, privacy and costs](API_SETUP.md) · [How answers are grounded](OPENAI_EXPLANATIONS_PLAN.md) · [Example conversations](ASSISTANT_REVIEW.md)
 
 ## Explore the Machine Learning Lab
 
