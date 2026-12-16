@@ -28,6 +28,29 @@ ROUTEWISE_AI_MAX_SEARCHES = 1
 
 **Migration.** Existing Secrets with only `ROUTEWISE_AI_ENABLED` retain restricted keyword and paragraph selection with the old consent controls. Add `ROUTEWISE_AI_CONVERSATION = true` to authorize the expanded data flow and automatic submissions. Set `ROUTEWISE_AI_WEB_SEARCH = true` only if public searches and their additional charges are separately approved. A viewer can turn off public research or choose **Offline mode**. Set `ROUTEWISE_AI_ENABLED = false` to stop all OpenAI calls, including diagnostics. [Streamlit Secrets instructions](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
 
+## Verify which mode answered
+
+A working connection test only establishes access to a short diagnostic response.
+For automatic conversation, confirm the owner flags above, open the app in a new
+session and read the status. No manual connection test or per-turn opt-in is needed.
+With approval to spend, submit one question and inspect its reply label.
+
+| Reply label | Meaning |
+| --- | --- |
+| OpenAI response | The model generated a validated explanation or clarification. |
+| Local calculations · explained by OpenAI | The model interpreted current app evidence. Expand calculation details to check it. |
+| Public research · OpenAI | A completed search returned validated citation annotations. |
+| Local guidance | No conversational answer was requested. Check Offline mode and the owner authorization notice. |
+| Local fallback | A request failed, was limited, was rejected during verification or is cooling down. See the message and diagnostics before trying again. |
+
+Ask about delivery two days earlier. If the original deadline is missing, give it
+in chat. For an existing parcel without a dashboard result, the app can run the
+reviewed local model on demand without a second API request. Typed ZIPs are
+resolved locally. The filtered question and derived comparison can include
+package measurements, shift in days, original and hypothetical dates, other
+priorities, modeled weather and eligibility counts. No new key or spending
+allowance is required for the local analysis. [Examples and troubleshooting](ASSISTANT_REVIEW.md)
+
 ## What leaves the app
 
 - **Conversation** sends the filtered question (up to 1,000 characters), selected excerpts from approved project material, a limited recent exchange and relevant facts. These can include package measurements, service and preference, requested dates, modeled windows and risks, weather scenarios, eligible quote amounts, or aggregates such as monthly spend. RouteWise keeps account IDs, stored ZIPs, tracking identifiers, individual history rows, free-text quote fields and raw datasets out of the tool payload. Some results, including individual records, are shown only locally.
@@ -63,7 +86,7 @@ Open **Assistant settings & diagnostics**. Share only the failure category, HTTP
 | 401 / 403 | Project key and endpoint or model permissions |
 | 429 | Quota or temporary rate limit. A recognized provider error code distinguishes these cases. Check credits and usage. |
 | 5xx, network, timeout or TLS | Provider status, outbound HTTPS to `api.openai.com`, proxy and certificate trust. Keep certificate verification on. |
-| JSON, interrupted, unsupported or rejected output | The app only displays a complete validated reply. Numeric claims, malformed links or missing web annotations can cause local fallback. |
+| JSON, interrupted, unsupported or rejected output | The app only displays a complete validated reply. Unsupported figures or carrier choices, malformed links or missing web annotations can cause local fallback. |
 
 There is no automatic retry. A new question can attempt recovery after 20 seconds, or 60 seconds for a local limit. For a separately approved smoke test, use fictional data, one ordinary prompt and, only if approved, one public policy prompt. Compare with the dashboard and open the citations. Check provider usage and stop at the authorized test limit. CI uses mocks and cannot verify a hosted project or live citations.
 

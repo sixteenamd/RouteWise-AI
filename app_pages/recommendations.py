@@ -15,8 +15,10 @@ from src.education import conversation as chat
 from src.education import openai_intent as ai
 from src.education.advisories import USPS_INDUSTRY_NOTICES, USPS_SOURCE, fresh
 from src.education.assistant_tools import collect, topic_for
+from src.education.assistant_scenarios import Scenario
+from src.us_simulation.lab import load_public_simulation
 from src.education.demo_history import PROFILE
-from src.education.prediction_workflow import DURATION_MODEL_KEY
+from src.education.prediction_workflow import DURATION_MODEL_KEY, explanation_context
 from src.state import get_saved_quotes, get_saved_shipment
 
 MARK = Path(__file__).resolve().parents[1] / "assets/routewise-mark.png"
@@ -53,7 +55,7 @@ def clear():
     state.guidance_turns = []
     state.guidance_memory = []
     state.guidance_topic = None
-    state.guidance_date = None
+    state.guidance_scenario = Scenario()
 
 
 def queue(prompt=None):
@@ -124,8 +126,10 @@ def render(turn, current):
         if turn["context"] != current:
             st.caption("Earlier shipment context · ask again for updated results")
         st.caption(turn["label"])
+        if turn["label"].startswith("Local fallback"):
+            st.caption(turn.get("fallback", "Online answer unavailable. Using local evidence only."))
         if turn["ai"]:
-            st.markdown(turn["ai"], unsafe_allow_html=False)
+            st.markdown(turn["ai"].replace("$", r"\$"), unsafe_allow_html=False)
         if turn["local"]:
             if turn["ai"]:
                 st.markdown("**RouteWise evidence**")
@@ -137,6 +141,9 @@ def render(turn, current):
                             f"[USPS PostalPro notices]({USPS_INDUSTRY_NOTICES})")
                 if rest.strip():
                     st.text(rest.strip())
+            elif turn["ai"] and len(local_text) > 440:
+                with st.expander("Calculation details and limitations"):
+                    st.text(local_text)
             else:
                 st.text(local_text)
         if turn["sources"]:
@@ -155,6 +162,10 @@ def answer(request_id, question):
     online = (automatic or limited) and time.monotonic() >= state.guidance_retry
     search = bool(online and web_enabled and plan)
     label = "Local guidance"
+    if settings.ready and not settings.conversation and not limited:
+        label += " · owner has not enabled conversational sharing"
+    if automatic and not online:
+        label = "Local fallback · " + state.routewise_ai_state
     if chat.blocked(question) or (settings.key and settings.key in question):
         return dict(question="Sensitive request withheld", ai="", label=label, context=context, sources=[],
                     local="I can explain RouteWise and your own records. Keep secrets and personal identifiers out of chat.")
@@ -166,6 +177,7 @@ def answer(request_id, question):
         except ai.Unavailable as error:
             failed(error)
             online = False
+            label = "Local fallback"
     relevant = (result["origin"], result["destination"]) if result else ()
     alerts = {s: v for s, v in state.get("education_alerts", {}).items() if s in relevant}
     if topic == "weather" and not plan:
@@ -178,10 +190,16 @@ def answer(request_id, question):
     conditions = state.get("education_conditions") or {}
     memory = state.guidance_memory
     ev = collect("general" if search else topic, question, prior=prior, shipment=shipment, result=result, quotes=quotes, store=store,
-                 previous_date=state.guidance_date, previous_question=memory[-1]["question"] if memory else "",
+                 scenario=state.guidance_scenario, confirmations=state.get("education_zip_confirmations", {}),
+                 loader=st.cache_resource(load_public_simulation), previous_question=memory[-1]["question"] if memory else "",
                  model=model, guaranteed=guaranteed, alerts=alerts, note=state.get("education_usps_note", ""),
                  conditions=conditions["endpoints"] if conditions.get("shipment") == shipment and conditions else ())
     local_text = ev.local_text
+    if plan and not search and topic != "usps":
+        local_text = ("Check each carrier’s current divisor, rounding rules and size exceptions. Compare the "
+                      "greater of dimensional and actual weight under the applicable terms."
+                      if "dimensional" in plan[1] else "Check the relevant official source before acting.")
+        ev.sources = []
     if search:
         local_text = "Current information could not be verified. Check the official source before relying on it."
         ev.sources = []
@@ -195,18 +213,27 @@ def answer(request_id, question):
                 with st.spinner("Researching public sources…" if search else "Interpreting RouteWise evidence…"):
                     generated = chat.respond(settings, session, request_id, question, ev.facts, ev.sources,
                                              memory, web=search)
-                label = "Public research · OpenAI" if search else "OpenAI explanation · check the supporting evidence"
+                if search:
+                    label = "Public research · OpenAI"
+                elif any(key in ev.facts for key in ("services", "selected_scenario", "aggregate", "user_entered")):
+                    label = "Local calculations · explained by OpenAI"
+                else:
+                    label = "OpenAI response"
                 if search:
                     local_text = "Public information only. No shipment calculations or carrier terms were changed."
                     ev.sources = []
                 else:
                     turn = dict(question=chat.sanitize(question), explanation=chat.sanitize(generated)[:650])
                     state.guidance_memory = chat.memory_tail([*memory, turn], settings.memory)
-                    if topic == "general" and ev.topic in ("help", "research"):
+                    # A resolved clarification already contains the exact local question.
+                    if ev.facts.get("follow_up") and ev.facts["follow_up"] in generated:
+                        local_text = ""
+                    if topic == "general" and ev.topic in ("help", "research") and not ev.facts.get("missing") and not ev.facts.get("evaluation"):
                         local_text = ev.sources[0].text if ev.sources and ev.sources[0].id.startswith("active-") else ""
                 connected()
             elif topic == "prediction_workflow":
-                local_text = ai.add_prediction_context(settings, session, request_id + ":workflow", ev.facts,
+                restricted = explanation_context(ev.facts["focus"], ev.report, ev.exploration)
+                local_text = ai.add_prediction_context(settings, session, request_id + ":workflow", restricted,
                                                        ev.report, local_text, exploration=ev.exploration)
                 label = "Local evidence · OpenAI paragraph selection"
             elif topic != "usps":
@@ -216,11 +243,17 @@ def answer(request_id, question):
             failed(error)
             label = "Local fallback · public research unavailable" if search else "Local fallback"
     state.guidance_topic = None if search else ev.topic
-    state.guidance_date = ev.hypothetical
+    if ev.scenario is not None and not search:
+        state.guidance_scenario = ev.scenario
+    fallback = "OpenAI request unavailable. Using local guidance. See diagnostics for details."
+    if state.routewise_ai_state == ai.LIMIT or "429" in state.guidance_error:
+        fallback = "Usage or quota limit reached. Using local guidance. See diagnostics for details."
+    elif "ungrounded response" in state.guidance_error:
+        fallback = "I couldn’t verify the online answer. Here is the local analysis."
     if store.demo:
         label += " · Fictional demonstration history · " + PROFILE
     return dict(question=chat.sanitize(question), context=context, ai=generated, local=local_text,
-                label=label, sources=ev.sources)
+                label=label, sources=ev.sources, fallback=fallback)
 
 
 st.title("Ask RouteWise")
@@ -247,7 +280,8 @@ context = sha256(repr((shipment, quotes, guaranteed, model, result and result["s
                        result and result["weather"])).encode()).hexdigest()
 if state.get("guidance_context") != context:
     state.guidance_context = context
-    state.guidance_topic = state.guidance_date = None
+    state.guidance_topic = None
+    state.guidance_scenario = Scenario()
     state.guidance_memory = []
 
 top, reset = st.columns([3, 1])
@@ -261,7 +295,8 @@ if shipment:
                 f'{shipment["destination_zip"]} · {shipment["weight"]:g} lb · {shipment["priority"]}{requested}</div>',
                 unsafe_allow_html=True)
 else:
-    st.page_link("app_pages/shipment_input.py", label="Plan a shipment to ask about its results")
+    st.caption("You can describe a parcel here with ZIP codes, weight, box dimensions and dates. "
+               "Chat comparisons leave your saved decisions unchanged.")
 if store.demo:
     st.info(f"Fictional demonstration history · {PROFILE}")
 automatic, web_enabled, limited, diagnostics = controls()
@@ -269,6 +304,10 @@ if automatic:
     st.caption("Submitting shares filtered questions, recent chat and relevant facts or aggregates with OpenAI. "
                "Omit private details. Switch to offline mode in settings."
                + (" Web research sends only public topics." if web_enabled else ""))
+if settings.ready and not settings.conversation:
+    st.caption("Conversational OpenAI is off in owner settings. A connection check alone cannot enable it.")
+if state.guidance_scenario.fields or state.guidance_scenario.priority or state.guidance_scenario.weather:
+    st.caption("Exploring a chat scenario. Say “reset scenario” to return to your saved shipment.")
 if not state.guidance_turns:
     st.subheader("What would you like to explore?")
     for tab, prompts in zip(st.tabs(list(PROMPTS)), PROMPTS.values()):

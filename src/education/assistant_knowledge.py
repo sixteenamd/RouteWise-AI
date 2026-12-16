@@ -96,10 +96,10 @@ def studies():
 @lru_cache(maxsize=1)
 def index():
     entries = []
-    topics = {1: "machine learning workflow", 3: "cleaning unresolved", 4: "eda exploratory",
-              5: "preprocessing features", 6: "data leakage chronological", 7: "regularization coefficients ridge",
-              8: "precision recall logistic calibration", 9: "brier metrics", 10: "prediction intervals uncertainty",
-              11: "tuning hyperparameters", 12: "overfitting generalization synthetic limitations limits real",
+    topics = {1: "machine learning workflow", 3: "cleaning missing unresolved", 4: "eda exploratory",
+              5: "preprocessing features engineering", 6: "data leakage chronological", 7: "regularization coefficients ridge regression r squared",
+              8: "precision recall logistic classification calibration", 9: "brier metrics", 10: "prediction intervals uncertainty",
+              11: "tuning hyperparameter hyperparameters", 12: "overfitting underfitting generalization synthetic limitations limits real",
               13: "shift drift stress limitations", 14: "importance explainability", 15: "monitor governance"}
     for i, lesson in enumerate(LESSONS, 1):
         text = f"{lesson.guide} {lesson.technical} {lesson.takeaway}"

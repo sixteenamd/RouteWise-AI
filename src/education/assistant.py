@@ -158,7 +158,9 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
                                         f"· retrieved {forecast['retrieved']}")
         active = [snapshot for snapshot in alerts.values() if fresh(snapshot)]
         if not active and not endpoint_weather:
-            return "No fresh NWS alert result is available. Check current shipping conditions in Delivery Dashboard."
+            return ("No fresh NWS alert result is available. Allow a buffer if the shipment is time-sensitive. "
+                    "I can compare a snowstorm, heavy rain or severe disruption with clear conditions as "
+                    "a hypothetical scenario. Which would help?")
         messages = []
         for snapshot in active:
             events = [f"{item['event']} in {item['area']} (issued {item['issued']})" for item in active_items(snapshot)]
@@ -228,14 +230,14 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
         )
     if intent == "customer_deadline":
         if not shipment or not result:
-            return "Analyze your shipment in Shipment Planner to compare customer deadlines."
+            return "Moving the deadline earlier leaves less buffer and can rule out cheaper ground services. What is the original delivery date?"
         wording = question.casefold()
         try:
             requested = hypothetical_deadline(wording, shipment)
         except (OverflowError, ValueError) as error:
             return str(error)
         if requested is None:
-            return "Choose Deliver by on the dashboard, or ask about a specific date. The service’s own modeled deadline is separate."
+            return "The service deadline is separate from your requested date. Which date should the package arrive by?"
         shifted = SHIFT.search(wording) is not None
         priority = "Cheapest" if shifted or "cheapest" in wording or "save money" in wording else shipment["priority"]
         updated = shipment | {"deliver_by": requested, "priority": priority}
@@ -262,7 +264,7 @@ def answer(intent, question, *, records, shipment, result, quotes, alerts, usps_
         return "\n".join(part for part in parts if part)
     if intent in ("prediction", "recommendation", "snow", "weather_scenario", "lowest_risk"):
         if not result:
-            return None if intent == "recommendation" else "Select Analyze My Shipment in Shipment Planner first."
+            return None if intent == "recommendation" else "A modeled arrival window depends on the lane and parcel. What are the ZIPs, weight, dimensions and ship date?"
         options = result["options"]
         if intent == "recommendation":
             wording = question.casefold()
