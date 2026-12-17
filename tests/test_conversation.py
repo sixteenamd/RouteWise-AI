@@ -46,13 +46,13 @@ def settings(tmp_path):
 
 
 @pytest.fixture
-def online(monkeypatch, settings):
+def online(monkeypatch, settings, explanatory_transport):
     for key, value in {"OPENAI_API_KEY": settings.key, "ROUTEWISE_AI_ENABLED": "true",
                        "ROUTEWISE_AI_BUDGET_DB": settings.ledger, "ROUTEWISE_AI_CONVERSATION": "true",
                        "ROUTEWISE_AI_WEB_SEARCH": "true"}.items():
         monkeypatch.setenv(key, value)
     post = Mock(return_value=completion())
-    monkeypatch.setattr(ai, "post", post)
+    explanatory_transport(post)
     return post
 
 
@@ -129,6 +129,7 @@ def test_deadline_and_carrier_chain_preserves_decision(online):
 
 def test_owner_boundaries_and_aggregate_only(online):
     app = open_chat()
+    online.return_value = completion("{{aggregate}}")
     submit(app, "How much have I spent on shipping?")
     assert "No actual payments" in body(online)["facts"]["aggregate"]
     app.session_state["summit_history"] = new_demo_history("never-forward-this-identity")
@@ -138,6 +139,7 @@ def test_owner_boundaries_and_aggregate_only(online):
     assert "40 shipments" in body(online)["facts"]["aggregate"] and "Fictional" in answer["label"]
     submit(app, "Which carrier performed best in my recorded history?")
     assert "timed deliveries" in body(online)["facts"]["aggregate"]
+    online.return_value = completion("Check the local tracking timeline.")
     submit(app, "Which packages are still in transit?")
     assert body(online)["facts"]["active"] == 6
     assert "never-forward" not in str(online.call_args_list) and "destination_zip" not in str(online.call_args_list)

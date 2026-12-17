@@ -28,6 +28,12 @@ ROUTEWISE_AI_MAX_SEARCHES = 1
 
 **Migration.** Existing Secrets with only `ROUTEWISE_AI_ENABLED` retain restricted keyword and paragraph selection with the old consent controls. Add `ROUTEWISE_AI_CONVERSATION = true` to authorize the expanded data flow and automatic submissions. Set `ROUTEWISE_AI_WEB_SEARCH = true` only if public searches and their additional charges are separately approved. A viewer can turn off public research or choose **Offline mode**. Set `ROUTEWISE_AI_ENABLED = false` to stop all OpenAI calls, including diagnostics. [Streamlit Secrets instructions](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
 
+## Read-only analytics
+
+No additional Secrets are needed for an already authorized conversational setup with a positive tool limit. Keep the existing model, budget and search settings. A private submission can incur **two separately metered Responses requests**. The first selects one strict function. The second receives the approved local result and explains it. No loop or automatic retry runs. A zero tool limit leaves private analysis local. Very small input or output limits can prevent a complete call. At the default ten-attempt session limit, five full private exchanges can fill a rolling minute.
+
+[Tool registry, examples and bounded live test](CONVERSATIONAL_ANALYTICS.md)
+
 ## Verify which mode answered
 
 A working connection test only establishes access to a short diagnostic response.
@@ -40,12 +46,13 @@ With approval to spend, submit one question and inspect its reply label.
 | OpenAI response | The model generated a validated explanation or clarification. |
 | Local calculations · explained by OpenAI | The model interpreted current app evidence. Expand calculation details to check it. |
 | Public research · OpenAI | A completed search returned validated citation annotations. |
+| Local calculations | History was analyzed on this instance. No provider explanation. |
 | Local guidance | No conversational answer was requested. Check Offline mode and the owner authorization notice. |
 | Local fallback | A request failed, was limited, was rejected during verification or is cooling down. See the message and diagnostics before trying again. |
 
 Ask about delivery two days earlier. If the original deadline is missing, give it
 in chat. For an existing parcel without a dashboard result, the app can run the
-reviewed local model on demand without a second API request. Typed ZIPs are
+reviewed local model on demand. This computation itself is offline. Typed ZIPs are
 resolved locally. The filtered question and derived comparison can include
 package measurements, shift in days, original and hypothetical dates, other
 priorities, modeled weather and eligibility counts. No new key or spending
@@ -53,7 +60,7 @@ allowance is required for the local analysis. [Examples and troubleshooting](ASS
 
 ## What leaves the app
 
-- **Conversation** sends the filtered question (up to 1,000 characters), selected excerpts from approved project material, a limited recent exchange and relevant facts. These can include package measurements, service and preference, requested dates, modeled windows and risks, weather scenarios, eligible quote amounts, or aggregates such as monthly spend. RouteWise keeps account IDs, stored ZIPs, tracking identifiers, individual history rows, free-text quote fields and raw datasets out of the tool payload. Some results, including individual records, are shown only locally.
+- **Conversation** sends the filtered question (up to 1,000 characters), selected excerpts from approved project material, a limited recent exchange and relevant facts. These can include package measurements, service and preference, requested dates, modeled windows and risks, weather scenarios, eligible quote amounts, or aggregate results such as monthly spend, sample counts and differences. Selection can also include the profile type, active parcel indicator, state and service filters, date ranges and hypothetical amounts. Small groups can reveal individual values. RouteWise keeps account IDs, stored ZIPs, tracking identifiers, individual history rows, free-text quote fields and raw datasets out of the tool payload. Some results, including individual records, are shown only locally.
 - **Public research** sends a separate predefined topic and approved domains to the Responses web search tool. It receives no raw question, conversation, shipment or history. A search for dimensional weight policies covers public rules and cannot price a private parcel. Open the linked sources and check dates and applicability. Unsupported subjects, tools or citations can leave the answer unverified.
 - **Offline mode** suppresses OpenAI requests. Existing app weather and public advisory functions have their own behavior. **Clear conversation** removes the visible exchange and its session context. A project or account change resets the conversation. Earlier answers stay labeled when the shipment changes.
 - **Keep identifying details out of questions.** Pattern filters can miss unusual identifiers. Never enter names, addresses, account or tracking numbers, credentials or confidential text. Use local mode for sensitive questions. Requests specify `store: false`. [Provider retention and data controls](https://developers.openai.com/api/docs/guides/your-data/) still apply.

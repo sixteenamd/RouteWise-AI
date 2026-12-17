@@ -43,12 +43,14 @@ def references(facts):
         result["prediction"] = (f"{facts['duration_model']} for {selected['service']} in {selected['weather']}: "
                                 f"{selected['modeled_days']} synthetic days, interval {low}–{high} days. "
                                 f"Separate logistic service risk: {selected['modeled_service_deadline_risk']:.1%}.")
+    for i, finding in enumerate(facts.get("findings", [])):
+        result[f"finding{i}"] = finding
     for key in ("aggregate", "example", "follow_up"):
         if facts.get(key):
             result[key] = facts[key]
-    for i, sentence in enumerate(re.split(r"(?<=\.)\s+", facts.get("evaluation", ""))):
-        if NUMBER.search(sentence):
-            result[f"metric{i}"] = "Synthetic evaluation · " + sentence
+    sentences = re.split(r"(?<=\.)\s+", facts.get("evaluation", ""))
+    for i, sentence in enumerate(filter(NUMBER.search, sentences)):
+        result[f"metric{i}"] = "Synthetic evaluation · " + sentence
     for i, row in enumerate(facts.get("user_entered", [])):
         if row["eligible_entered_usd"] is not None:
             result[f"quote{i}"] = (f"{row['service']} · user-entered USD {row['eligible_entered_usd']:.2f} "
@@ -89,6 +91,12 @@ def grounded(text, inputs):
         remainder = remainder.replace(claim, " ")
     if "{{" in remainder or "}}" in remainder:
         raise ValueError
+    if facts.get("tool") == "analytics":
+        if "{{aggregate}}" not in text and refs["aggregate"] not in text:
+            raise ValueError
+        if re.search(r"\b(?:will save|would save|caused by|caused your|always cheaper|is (?:cheaper|superior)|"
+                     r"switch to (?:ups|fedex|usps))\b", remainder, re.I):
+            raise ValueError
     winner = facts.get("winner")
     complete = "Lowest comparable user-entered price" in facts.get("reason", "")
     if facts.get("priority") == "Cheapest" and not complete:

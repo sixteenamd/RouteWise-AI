@@ -68,7 +68,14 @@ def read_details(text, saved, previous):
             fields[key] = match[1]
     if dims := DIMENSIONS.search(text):
         fields.update(zip(("length", "width", "height"), map(float, dims.groups())))
-    if weight := WEIGHT.search(text):
+    reduction = re.search(r"\b(?:reduc\w*|cut|lower\w*|lighten\w*)[^.?!]{0,48}\bby (one|two|three|four|five|six|seven|\d+(?:\.\d+)?)\s*(?:pounds?|lbs?)\b", text)
+    if reduction:
+        original = previous.parcel(saved).get("weight")
+        amount = local.RELATIVE_DAYS.get(reduction[1]) or float(reduction[1])
+        if original is None or original <= amount:
+            raise ArithmeticError
+        fields["weight"] = original - amount
+    elif weight := WEIGHT.search(text):
         fields["weight"] = float(weight[1]) / (16 if weight[2] in ("oz", "ounce") else 1)
     for key, prefix in (("shipping_date", "ship(?:ping|s)?|send|dispatch|drop off"),
                         ("deliver_by", "deadline|deliver(?:y)?|due|by|need it|original")):
