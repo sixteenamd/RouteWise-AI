@@ -13,6 +13,50 @@ read-only comparison. Without one, you can still inspect evaluation results
 or select **Open Shipment Planner**. See the [migration inventory](#migration-inventory)
 for the location of each tool.
 
+## How RouteWise AI Predicts
+
+Choose **How RouteWise AI Predicts** on the Lab overview or in **Lab section**.
+**Follow a RouteWise Prediction** traces an editable example from ZIP areas,
+parcel dimensions and the proxy calendar through the fitted models to the
+decision rules. Under **Models**, inspect the signed terms of the Ridge
+equation after encoding and scaling. These terms add to the raw output with
+the intercept. They describe the fitted equation and cannot establish causation.
+The separate calibrated logistic model estimates a simulated service miss
+among delivered parcels. **Deliver by** is assessed against the rounded
+calendar window. The dashboard compares clear-weather Ridge results across
+services. The exploratory forest, weather overlay and OpenAI explanations
+cannot select the carrier. Lab edits stay local and separate from Ask RouteWise
+and the saved decision.
+
+### Try the case study
+
+1. Open the example editor to change the parcel, date, service, weather or priority.
+   The default uses the next Monday on or after today. A saved shipment can
+   be copied. Only matching saved quotes are considered. Changing package,
+   mode, lane or ship date drops those references from the experiment.
+2. Open the ten walkthrough stages. **System map** has expandable nodes.
+   **Data & training** replays 100 seeded 2022 examples from the public-profile
+   simulator without fitting a model. The four cohort counts use the public
+   report and the separately linked forest manifest. The 120,000-row export
+   and research studies remain independent.
+3. Under **Models**, compare the two duration estimators on identical inputs.
+   Inspect the classifier's sigmoid before and after calibration. Select
+   **Stress** to see what happens to probability reliability. **Metrics guide**
+   separates worked arithmetic from reported outcomes. Interval width is
+   computed for this parcel. No cohort mean width is published.
+4. In **What if?**, change only the deadline. Duration and risk stay fixed
+   while deadline fit may change. Switch to a disruption to change inference.
+   **Decisions** explains how the three priorities handle incomplete prices.
+   These experiments use synthetic outcomes and cannot validate real accuracy.
+5. Open **Ask RouteWise about this example** to explore local prompts at no cost.
+   The link opens the existing assistant with its own saved shipment context.
+   No Lab values are transferred. Conversation and search still require owner
+   authorization as described in [API setup](API_SETUP.md).
+
+[Project methods](PREDICTION_WORKFLOW.md) · [Deadlines](DELIVERY_DEADLINES.md)
+· [Public sources](PUBLIC_SHIPPING_DATA.md) · [Reviewed duration and risk results](models/us_simulation_public/results.json)
+· [Forest manifest](models/us_simulation_public_forest/results.json)
+
 ## Ask about an experiment
 
 Open **Ask RouteWise** and try “Explain chapter 6 to a beginner,” “Why did Ridge

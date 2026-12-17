@@ -6,6 +6,7 @@ from skops.io.exceptions import UntrustedTypesFoundException
 
 from app_pages import prediction_workflow, routing_research, us_simulation_lab
 from app_pages.industry_research import industry_research
+from app_pages.lab import predicts
 from app_pages.lab.explore import cleaning, eda, explorer
 from app_pages.lab.methodology import PROJECT_NOTES, SOURCE, methodology
 from app_pages.lab.metrics import metrics
@@ -27,6 +28,7 @@ INDUSTRY = "Historical Industry Research"
 METHODS = "Technical methodology and sources"
 CHAPTERS = [f"{i}. {lesson.title}" for i, lesson in enumerate(LESSONS, 1)]
 RELATED = {
+    predicts.TITLE: (1, 5, 6, 7, 8, 9, 10, 13, 14),
     WORKFLOW_TAB: (5, 7, 8, 9, 10, 14),
     RESEARCH: (6, 7, 8, 9, 11, 12, 13, 14),
     ROUTING: (1, 5, 9),
@@ -56,8 +58,12 @@ def overview():
                 '<h2>How does a shipment become a prediction?</h2>'
                 '<p>Trace an estimate, test a model or investigate the evidence behind a shipping decision. '
                 'Explore any topic without entering a shipment.</p></section>', unsafe_allow_html=True)
-    st.button(CURRICULUM, type="primary", on_click=navigate, args=(CURRICULUM,))
-    st.caption("16 independent chapters · Guided Learning, Technical Deep Dives and hands-on experiments")
+    project_view, chapters = st.columns(2)
+    project_view.button(predicts.TITLE, type="primary", on_click=navigate, args=(predicts.TITLE,),
+                        use_container_width=True)
+    project_view.caption("Trace a parcel through the fitted models and compare shipping decisions.")
+    chapters.button(CURRICULUM, on_click=navigate, args=(CURRICULUM,), use_container_width=True)
+    chapters.caption("16 independent chapters · Guided Learning, Technical Deep Dives and hands-on experiments")
     for label, description, destinations in (
         ("Models and evidence", "Compare an analyzed shipment or inspect the synthetic evaluations and sources.",
          [WORKFLOW_TAB, RESEARCH, METHODS]),
@@ -124,6 +130,7 @@ def dashboard():
 
 
 views = {
+    predicts.TITLE: predicts.render,
     WORKFLOW_TAB: prediction_workflow.render,
     RESEARCH: dashboard,
     ROUTING: routing_research.render,

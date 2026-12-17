@@ -1,0 +1,36 @@
+.rw-case-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:.7rem}
+.rw-case-grid article,.rw-case-map details,.rw-case-window {
+  background:#fff;border:1px solid var(--rw-line);border-radius:15px;box-shadow:var(--rw-shadow);
+  color:var(--rw-ink);padding:1rem;overflow-wrap:anywhere;
+}
+.rw-case-grid small,.rw-case-map small,.rw-case-window small {
+  display:block;color:var(--rw-teal);font-size:.71rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em
+}
+.rw-case-grid b {display:block;letter-spacing:-.03em;font-size:clamp(1.1rem,1.6vw,1.45rem);margin:.25rem 0}
+.rw-case-grid span,.rw-case-window span,.rw-case-map details {color:var(--rw-muted);font-size:.87rem}
+.rw-case-grid article:first-child {background:#e8f5ef;border-color:#afdbca}
+.rw-case-map {display:grid;grid-template-columns:1fr 24px 1.25fr 24px 1fr 24px 1fr;align-items:center}
+.rw-case-map details {margin:.45rem 0;padding:.8rem;border-left:4px solid #147569}
+.rw-case-map details[open] {background:#eff8f4}
+.rw-case-map summary {cursor:pointer;color:var(--rw-ink);font-size:.96rem;font-weight:650}
+.rw-case-map summary:hover {color:var(--rw-teal)}
+.rw-case-map details[data-kind="rule"] {border-left-color:#3872ae}
+.rw-case-map details[data-kind="side"] {border-left-color:#8a729e}
+.rw-case-map i {pointer-events:none;text-align:center;font-style:normal;color:#5d827a;font-size:1.25rem}
+.rw-case-window {padding:1.15rem 1.4rem}
+.rw-case-window header,.rw-case-window footer {position:static;display:flex;flex-wrap:wrap;gap:.4rem;justify-content:space-between}
+.rw-case-axis {position:relative;margin:1.2rem .2rem;height:12px;background:#edf0f2;border-radius:10px}
+.rw-case-axis i {position:absolute;top:0;height:100%;border-radius:8px;background:#87d7bd}
+.rw-case-axis b,.rw-case-axis em {position:absolute;top:50%;transform:translate(-50%,-50%)}
+.rw-case-axis b {height:19px;width:19px;border-radius:50%;background:#095c52;border:3px solid #fff;box-shadow:0 0 0 1px #095c52}
+.rw-case-axis em {height:34px;border-left:3px dashed #9f4c13}
+@media(max-width:800px){
+  .rw-case-map {display:block}
+  .rw-case-map i {display:block;width:1.2rem;margin:auto;transform:rotate(90deg);line-height:.9}
+  .rw-case-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rw-case-grid article {padding:.72rem}
+  .rw-case-grid small {font-size:.66rem}
+}
+
+.st-key-rw_panel_lab_case[data-testid=stVerticalBlock] {background:transparent;box-shadow:none}
+.st-key-rw_panel_lab_case [data-testid=stCaptionContainer] {opacity:1}

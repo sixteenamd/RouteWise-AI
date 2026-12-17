@@ -16,6 +16,8 @@ from src.us_simulation.simulator import LOCATIONS, SERVICE_DAYS
 ROOT = Path(__file__).resolve().parents[2]
 LAB = "Machine Learning Lab"
 DOCS = (
+    ("MACHINE_LEARNING_LAB.md", "How RouteWise AI Predicts", LAB,
+     "how routewise ai predicts follow case study walkthrough fitted coefficients signed terms prediction trace"),
     ("README.md", "Plan and compare a shipment", "Shipment Planner", "navigation enter inputs analyze planner"),
     ("README.md", "Understand the results", "Delivery Dashboard", "limitations prices map weather"),
     ("PRECISION_PRICING.md", "Evidence and calculation", "Delivery Dashboard", "price pricing fee dimensional"),

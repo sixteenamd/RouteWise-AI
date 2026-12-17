@@ -1,6 +1,11 @@
 # How RouteWise predicts delivery time and service-deadline risk
 
-Open **Machine Learning Lab → Compare prediction models**. For a direct
+For an editable case study, open [How RouteWise AI Predicts](MACHINE_LEARNING_LAB.md#how-routewise-ai-predicts)
+in the Machine Learning Lab. It exposes actual fitted Ridge terms and
+transformed values with a numerical check against dashboard inference.
+These terms depend on the coding and do not establish causal effects.
+
+For your dashboard result, open **Machine Learning Lab → Compare prediction models**. For a direct
 comparison from **Delivery Dashboard → Shipping decision**, select a
 service and weather scenario, expand **How RouteWise Calculates This** and
 choose **Explore the Machine Learning Lab**. Ridge is the default. Choose

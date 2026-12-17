@@ -99,6 +99,12 @@ def reviewed_forest_report():
 
 def workflow_focus(text):
     question = text.casefold()
+    if "walk me through" in question and "prediction" in question:
+        return "workflow"
+    if "delivery risk" in question:
+        return "risk"
+    if "how reliable" in question and "prediction" in question:
+        return "interval"
     if re.search(r"\b(?:model selection|which model|why .*ridge|why .*random forest|compare (?:the )?models|"
                  r"models? (?:differ|difference|compare)|difference between (?:the )?models)\b", question):
         return "models"
@@ -114,7 +120,7 @@ def workflow_focus(text):
     ):
         return "risk"
     if re.search(r"\b(?:inputs?|features?|assumptions?|shipment details|affect(?:ed)?|attribution)\b", question) and re.search(
-        r"\b(?:model|predict\w*|estimat\w*)\b", question
+        r"\b(?:model(?:ed)?|predict\w*|estimat\w*)\b", question
     ):
         return "inputs"
     if re.search(r"\b(?:prediction workflow|model train\w*|how (?:was|were|is|are) .*train\w*|"
