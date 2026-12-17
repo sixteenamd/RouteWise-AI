@@ -1,28 +1,121 @@
 # RouteWise AI
 
-RouteWise AI is a Streamlit app for comparing domestic U.S. parcel shipping
-options. Enter a shipment to see educational price estimates, modeled arrival
-windows, and weather context for six USPS, UPS, and FedEx services. You can add
-quotes you obtained from carriers, save a shipping decision, and review the
-outcomes you record. RouteWise AI was developed for BSAN 750.
+RouteWise AI is an interactive Streamlit application developed for BSAN 750.
+It helps users compare domestic U.S. parcel shipping options from USPS, UPS
+and FedEx, explore modeled delivery times and delay risk, and analyze recorded
+shipping expenses and outcomes. The Machine Learning Lab explains the data,
+models and evaluation workflow used in the project through interactive examples.
 
-## Try the app
+## Get started
 
-Open the [Streamlit app](https://routewise-ai.streamlit.app/) with an authorized viewer account. For a local copy, use Python 3.12.
-Python 3.10 is also tested. From your repository checkout:
+[Open the deployed RouteWise AI application](https://routewise-ai.streamlit.app/).
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m streamlit run app.py
-```
+Use the account invited to the private Streamlit app. The core shipment
+planner, dashboard, demo history and learning lab work without an OpenAI API
+key. If Streamlit shows a sleeping-app screen, select **Yes, get this app back
+up!** and allow the app to load.
 
-On Windows PowerShell, use `.\.venv\Scripts\Activate.ps1` to activate the
-environment. Open the local URL printed by Streamlit. The planner, dashboard,
-and offline assistant work without API keys.
+### Try the app in five minutes
 
-## Ask RouteWise
+1. **Shipment Planner** — Use the example below or enter your own domestic parcel.
+   Set Shipping date to today, leave Deliver by blank for this first test and
+   select **Analyze My Shipment**.
+
+   | Example input | Value |
+   | --- | --- |
+   | Origin ZIP | 90210 (Beverly Hills, CA) |
+   | Destination ZIP | 80202 (Denver, CO) |
+   | Weight | 8 lb |
+   | Dimensions | 14 × 10 × 8 in |
+   | Shipping priority | Balanced |
+
+2. **Delivery Dashboard** — Review the recommended service, estimated delivery
+   window, synthetic delay risk and price source. Expand **Compare All Services**
+   to inspect the six options. Change the priority or modeled weather scenario
+   to see how the comparison changes. Modeled arrival dates and forecasts can vary at the time of testing.
+3. **My Shipments** — Expand **Demo Mode** and select **Load Demo History**.
+   On Overview, leave the filters unchanged. You should see 248 fictional
+   shipments, 246 recorded payments, total spend of $12,869.87 and an average
+   paid shipment of $52.32. No file import is necessary.
+4. **Ask RouteWise** — With Demo Mode still active, ask "How much did I spend
+   last month?" (the demo's fictional November 2026 total is $1,547.33 across
+   40 shipments). If OpenAI is unavailable, use **Assistant settings & diagnostics
+   → Offline mode**. Then return to My Shipments and choose **Exit Demo Mode**
+   to restore your ordinary session.
+5. **Machine Learning Lab** — Select **How RouteWise AI Predicts** in the lab
+   section selector. Walk through a prediction, compare Ridge and Random
+   Forest, inspect the metrics, and change an input in the What if? view.
+   **Explore the Curriculum** opens the full 16-chapter learning section.
+
+The same example can be repeated in another browser using an authorized
+viewer account. Predictions are based on synthetic educational scenarios.
+No purchase, booking, or carrier API is required to complete this walkthrough.
+
+## Sample data for testing and review
+
+- [Summit Goods demo history (JSON)](references/summit_goods_demo.json) contains
+  the fictional shipment and tracking records loaded by Demo Mode. The
+  submission also includes a spreadsheet-friendly CSV of 248 shipments.
+- [Sample model training records (CSV)](submission/training_sample_100.csv)
+  contains 100 evenly spaced records from the 3,853 eligible 2022 fitting
+  observations. Open it in a spreadsheet or Python to inspect the raw model
+  inputs and two targets. The full 3,853-row training CSV and complete 16,000-row
+  training and evaluation archive are supplied separately with the course
+  submission.
+- The [academic dataset guide](ACADEMIC_SUBMISSION.md) describes the separate
+  120,000-row generated academic dataset and how to reproduce its archive.
+
+The app loads its bundled models and demo history automatically. The training
+CSV is for reviewing the machine learning workflow and does not need to be
+uploaded into Shipment Planner. The model data was regenerated from the
+published seed 4219 and pinned public reference; eligible cohort counts and
+the reported MAE, RMSE, Brier score and average precision were reproduced.
+The original generator kept the full records in memory. These are verified
+regenerated synthetic observations, with observed carrier validation reserved
+for future work.
+
+### How the predictive models were developed
+
+The active dashboard uses Ridge regression to estimate elapsed delivery days
+and calibrated logistic regression to estimate the chance of missing the
+simulated service deadline among delivered parcels. Price estimates and
+shipping preferences are handled by a separate decision rule.
+
+A 16,000-record public-profile simulator generated shipment features and
+synthetic delivery outcomes. Intake checks schema, timestamps and measurements.
+Preprocessing encodes categories, imputes missing numeric fields using training
+medians, and scales numeric fields. The chronological cohorts were kept separate:
+
+| Cohort | Eligible delivered records | Purpose |
+| --- | ---: | --- |
+| 2022 | 3,853 | Fit models |
+| 2023 | 3,845 | Calibrate delivery intervals and delay probabilities |
+| 2024 | 3,853 | Compare duration models |
+| 2025 | 3,851 | Evaluate the selected models |
+
+The remaining 598 undelivered or censored scenarios were excluded from the
+supervised cohorts. Ridge had lower selection MAE than Random Forest (0.889 vs.
+0.938 days). On the final holdout, Ridge achieved 0.921 days MAE and 1.276 days
+RMSE. MAE is the average absolute delivery-time error. RMSE gives large
+errors greater weight. The calibrated logistic model achieved a Brier score of
+0.148 (mean squared probability error) and average precision of 0.644 (ranking
+performance across recall levels). Lower MAE, RMSE and Brier scores are better. Higher average precision is better. The nominal 90% Ridge interval covered 89.6% of the
+synthetic holdout and 46.0% of the shifted stress-test outcomes. These results
+describe simulated data and do not establish real-world carrier performance.
+
+The training sample's duration_days and service_deadline_missed columns are
+the two targets. shipment_id is a generated record ID and is excluded from
+inference. The delay model also uses promise_hours; the duration model excludes
+it. The six weather indicator columns, weather_0 through weather_5, represent
+Clear, Snowstorm, Heavy rain, Extreme temperatures, Strong winds and Severe
+regional disruption, respectively. See [Prediction workflow](PREDICTION_WORKFLOW.md)
+for full feature, model, metric and reproduction details.
+
+## Using the app
+
+The following sections provide additional guidance for everyday use.
+
+### Ask RouteWise
 
 **Ask RouteWise** explains real app calculations using your current shipment,
 authorized history and reviewed research. You can start directly in chat.
@@ -51,7 +144,7 @@ or chat history. Follow its inline links to check the source. A configured
 key alone does not enable expanded sharing or search.
 [Owner setup, privacy and costs](API_SETUP.md) · [How answers are grounded](OPENAI_EXPLANATIONS_PLAN.md) · [Example conversations](ASSISTANT_REVIEW.md)
 
-## Explore the Machine Learning Lab
+### Explore the Machine Learning Lab
 
 Open **Machine Learning Lab** from the sidebar. Choose
 [How RouteWise AI Predicts](MACHINE_LEARNING_LAB.md#how-routewise-ai-predicts)
@@ -77,7 +170,7 @@ download your final report. Exercises use generated data and run locally in the
 Streamlit process. You can use the lab without an API key or shipment history.
 [Lab guide, migration inventory and reproduction instructions](MACHINE_LEARNING_LAB.md)
 
-## Plan and compare a shipment
+### Plan and compare a shipment
 
 The **Delivery Dashboard** has two sections. **Shipping decision** compares
 services, and **Carrier quotes** lets you add prices and terms you obtained.
@@ -131,7 +224,23 @@ parcel. To explore fictional shipment history, go to **My Shipments → Demo Mod
   Use official carrier tracking to verify actual shipment events.
   [Carrier map sources and methodology](CARRIER_ROUTE_MAP.md)
 
-## Develop and test
+## Run locally and develop
+
+For a local copy, use Python 3.12.
+Python 3.10 is also tested. From your repository checkout:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
+```
+
+On Windows PowerShell, use `.\.venv\Scripts\Activate.ps1` to activate the
+environment. Open the local URL printed by Streamlit. The planner, dashboard,
+and offline assistant work without API keys.
+
+### Run the tests
 
 With the virtual environment active, install the test dependencies and run pytest:
 
