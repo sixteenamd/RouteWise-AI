@@ -1,5 +1,7 @@
 # Ask RouteWise review
 
+See [Conversational analytics](CONVERSATIONAL_ANALYTICS.md) for the later payment-routing failure, two-step protocol and acceptance results.
+
 ## Why the redirect appeared
 
 In the implementation merged by PR #54, the deadline operation returned immediately if either the shipment or its cached dashboard result was absent. The chat page discarded a stale result but had no way to recompute it. It also forgot an unresolved date shift. A separate response check rejected any digit, so a valid date or model score could discard a useful online answer. Local guidance could appear alongside a successful answer as well.

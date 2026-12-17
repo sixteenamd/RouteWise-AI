@@ -39,10 +39,21 @@ authorized history and reviewed research. You can start directly in chat.
 3. Ask “Explain prediction intervals using a simple example” or “Why did
    Ridge beat the forest?” Read the reviewed synthetic results alongside
    the explanation. Choose **Explore the evidence** for the related lessons.
+4. For a business review, ask “What is my average shipping cost?”, then
+   “What about UPS?” and “How does that compare to FedEx?” Use **Calculation
+   details & CSV** to inspect the period, missing evidence and grouped totals.
+   Ask for a monthly chart or test a hypothetical percentage reduction.
+   Spending includes recorded zero payments and excludes quotes and blanks.
+   To practice, choose **My Shipments → Demo Mode → Load Demo History**.
+   Exit Demo Mode to return to your personal history. Changing profiles
+   resets the conversation.
+
+[Analytics guide, examples and limitations](CONVERSATIONAL_ANALYTICS.md)
 
 Local guidance works without a key. When the owner authorizes automatic
 conversation, typing a question and submitting it or selecting a suggestion
-sends a filtered question, recent discussion and relevant facts to OpenAI.
+can send two requests to OpenAI with a filtered question, recent discussion,
+filters and relevant facts or aggregates.
 Use **Assistant settings & diagnostics → Offline mode** to keep the exchange
 local. Keep private details out of chat. **Clear conversation** resets memory.
 

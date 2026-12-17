@@ -42,6 +42,12 @@ class Evidence:
 
 def topic_for(question, prior):
     text = question.lower()
+    if re.search(r"why .*recommend.*carrier|prioritized? the cheapest", text):
+        return "recommendation"
+    if re.search(r"predictive model work|choose ridge", text):
+        return "prediction_workflow"
+    if re.search(r"where .*shipment history|limitations of routewise|improve my shipping recommendations|mae and rmse|how accurate are your", text):
+        return "general"
     if re.search(r"model evaluation|evaluation metrics|r.squared|r²|real.world data|real (?:shipment|carrier) data|improve (?:its )?predictive accuracy|"
                  r"overfitting|underfitting|hyperparameter|data leakage|logistic regression|classification metrics", text):
         return "general"
@@ -148,6 +154,8 @@ def collect(topic, question, *, prior=None, shipment=None, result=None, quotes=(
             scenario, topic = prepare_turn(question, topic, scenario, shipment)
         except (ValueError, OverflowError):
             return Evidence(topic, "A valid date matters for comparing arrival windows. Can you give it as YYYY-MM-DD?")
+        except ArithmeticError:
+            return Evidence(topic, "What is the resulting packed weight in pounds? I need a positive weight for the comparison.")
         ev.topic, ev.facts["tool"] = topic, topic
     if (topic == "general" and not teaching(question)
             and (shipment or scenario.fields) and not re.search(r"\b(?:quotes?|rates?|history|website|policy|policies)\b", question, re.I)
@@ -377,7 +385,19 @@ def teaching(question):
 
 def teaching_answer(ev, question):
     text = question.lower()
-    if re.search(r"evaluation metrics|model evaluation|classification metrics", text):
+    if re.search(r"where .*shipment history", text):
+        ev.local_text = "Open My Shipments for saved records, performance and tracking. Demo Mode is a separate fictional history."
+    elif "improve my shipping recommendations" in text:
+        ev.local_text = ("Start with both ZIPs, packed weight and dimensions, ship date, deadline and priority. "
+                         "Comparable all-in quotes improve cost comparisons. Save payments and delivery events to measure outcomes.")
+    elif "limitations of routewise" in text:
+        ev.local_text = ("The dashboard estimates from synthetic outcomes. Prices can be educational or user-entered, "
+                         "routes are illustrative and tracking is manually recorded. Confirm current terms directly with the carrier.")
+    elif "mae and rmse" in text:
+        ev.local_text = ("MAE averages absolute errors in days. RMSE squares errors before averaging and taking the square root, "
+                         "so large misses matter more. " + evaluation_text("metrics", reviewed_report()))
+        ev.facts["evaluation"] = ev.local_text
+    elif re.search(r"evaluation metrics|model evaluation|classification metrics|how accurate are your", text):
         report = reviewed_report()
         ev.local_text = evaluation_text("metrics", report) + "\n\n" + evaluation_text("risk", report)
         ev.facts["evaluation"] = ev.local_text

@@ -78,13 +78,13 @@ def provider(key, payload):
 
 
 @pytest.fixture
-def mocked(monkeypatch, tmp_path):
+def mocked(monkeypatch, tmp_path, explanatory_transport):
     for key, value in {"ENABLED": "true", "CONVERSATION": "true", "WEB_SEARCH": "true",
                        "BUDGET_DB": str(tmp_path / "test.sqlite")}.items():
         monkeypatch.setenv("ROUTEWISE_AI_" + key, value)
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     post = Mock(side_effect=provider)
-    monkeypatch.setattr(ai, "post", post)
+    explanatory_transport(post)
     return post
 
 
@@ -112,7 +112,7 @@ def test_twelve_turns_with_and_without_analyzed_parcel(mocked, saved):
         expected, reason = recommendation(options, [], revised, None)
     for index, question in enumerate(QUESTIONS):
         # The application enforces ten attempts per minute. Advance the ledger clock without a real wait.
-        if index == 9:
+        if index in (5, 10):
             with closing(sqlite3.connect(os.environ["ROUTEWISE_AI_BUDGET_DB"])) as db, db:
                 db.execute("UPDATE education_ai_attempt SET at=at-65")
         turn = ask(app, question)

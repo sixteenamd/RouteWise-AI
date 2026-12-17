@@ -331,7 +331,7 @@ def exchange(settings, session, request_id, payload, cents, transport=None):
             detail = "OpenAI rejected this key or project. Check project access and credentials."
         elif error.code == 400:
             detail = "OpenAI rejected the request. Check the configured model and structured output settings."
-            if payload.get("tools"):
+            if payload.get("tools") and payload["tools"][0].get("type") == "web_search":
                 detail = "OpenAI rejected public research. Check model, web search and tool permissions."
         elif error.code == 404:
             detail = "Check whether the configured model is available to your OpenAI project."
