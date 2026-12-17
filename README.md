@@ -53,7 +53,15 @@ key alone does not enable expanded sharing or search.
 
 ## Explore the Machine Learning Lab
 
-Open **Machine Learning Lab** from the sidebar. Choose **Explore the Curriculum**
+Open **Machine Learning Lab** from the sidebar. Choose
+[How RouteWise AI Predicts](MACHINE_LEARNING_LAB.md#how-routewise-ai-predicts)
+to trace an editable example from shipment inputs to the recommendation.
+Inspect fitted Ridge terms, compare the forest, explore calibrated service
+risk and change one input at a time. The case study uses reviewed synthetic
+models and runs locally without credentials or an existing shipment. It
+leaves the planner, dashboard and saved decisions unchanged.
+
+Choose **Explore the Curriculum**
 to browse 16 independent chapters, or jump straight to any topic in **Lab section**.
 Each chapter includes Guided Learning, a Technical Deep Dive, an experiment,
 a key takeaway and links to related research. You can start anywhere.

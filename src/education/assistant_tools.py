@@ -42,7 +42,7 @@ class Evidence:
 
 def topic_for(question, prior):
     text = question.lower()
-    if re.search(r"model evaluation|evaluation metrics|r.squared|r²|real.world data|real (?:shipment|carrier) data|"
+    if re.search(r"model evaluation|evaluation metrics|r.squared|r²|real.world data|real (?:shipment|carrier) data|improve (?:its )?predictive accuracy|"
                  r"overfitting|underfitting|hyperparameter|data leakage|logistic regression|classification metrics", text):
         return "general"
     if "prediction intervals" in text or workflow_focus(text) == "models":
@@ -381,7 +381,7 @@ def teaching_answer(ev, question):
         report = reviewed_report()
         ev.local_text = evaluation_text("metrics", report) + "\n\n" + evaluation_text("risk", report)
         ev.facts["evaluation"] = ev.local_text
-    elif re.search(r"real.world data|real (?:shipment|carrier) data", text):
+    elif re.search(r"real.world data|real (?:shipment|carrier) data|improve (?:its )?predictive accuracy", text):
         ev.local_text = ("First obtain permissioned acceptance times, original promises and observed delivery "
                          "timestamps, including unresolved parcels. Freeze features at acceptance. Fit on earlier "
                          "periods, calibrate separately and test on untouched later lanes and dates. Compare with "
